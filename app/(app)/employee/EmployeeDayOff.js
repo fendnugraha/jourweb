@@ -169,26 +169,20 @@ export default function EmployeeDayOff({ userRole, employees: employeesProp }) {
         fetchSchedules();
     }, [fetchSchedules]);
 
-    // Opsi karyawan gabungan dari master employees + data jadwal agar selalu lengkap
+    // Hanya tampilkan opsi karyawan yang masih berstatus aktif ("active") untuk Filter & Buat Event
     const employeeOptions = useMemo(() => {
         const map = new Map();
 
         (employees || []).forEach((emp) => {
-            if (!emp?.id) return;
+            if (!emp?.id || emp.status !== "active") return;
             const name = emp.contact?.name || emp.name || `Karyawan #${emp.id}`;
             map.set(Number(emp.id), name);
-        });
-
-        rawSchedules.forEach((item) => {
-            if (item.employee_id && !map.has(Number(item.employee_id)) && item.employee_name !== "Nama tidak ditemukan") {
-                map.set(Number(item.employee_id), item.employee_name);
-            }
         });
 
         return Array.from(map.entries())
             .map(([id, name]) => ({ value: id, label: name }))
             .sort((a, b) => a.label.localeCompare(b.label));
-    }, [employees, rawSchedules]);
+    }, [employees]);
 
     const filterEmployeeOptions = useMemo(
         () => [{ value: "", label: "Semua Karyawan" }, ...employeeOptions],
