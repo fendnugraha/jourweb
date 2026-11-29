@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import { format } from "date-fns";
 import axios from "@/app/utils/axios";
+import { useAuth } from "@/app/utils/auth";
 import useEmployee from "@/app/hooks/useEmployee";
 import Modal from "@/app/components/Modal";
+import AccessDeniedScreen from "../../AccessDeniedScreen";
 import {
     Upload,
     FileSpreadsheet,
@@ -92,6 +94,8 @@ function StatusBadge({ status }) {
 
 export default function ImportSchedulePage() {
     const router = useRouter();
+    const { user, authLoading } = useAuth();
+    const canManageSchedule = ["Administrator", "Super Admin"].includes(user?.role);
     const { employees = [] } = useEmployee();
 
     const [file, setFile] = useState(null);
@@ -238,6 +242,10 @@ export default function ImportSchedulePage() {
             return name.includes(q) || String(emp.id).includes(q);
         });
     }, [employees, empSearch]);
+
+    if (!authLoading && user && !canManageSchedule) {
+        return <AccessDeniedScreen onBack={() => router.push("/employee")} onGoHome={() => router.push("/transaction")} />;
+    }
 
     return (
         <MainContent headerTitle="Import Jadwal Karyawan">

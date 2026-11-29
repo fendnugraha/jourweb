@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
 import { useState, useEffect, useMemo, useCallback } from "react";
@@ -279,12 +280,13 @@ export default function EmployeeDayOff({ userRole, employees: employeesProp }) {
     }, [selectedEmployeeId, calendarData, activeMonth]);
 
     const openCreateModal = (prefillDate = null) => {
+        if (!canManageSchedule) return;
         const defaultDate = prefillDate || format(new Date(), "yyyy-MM-dd");
         setFormError("");
         setDateMode("range");
         setMultiDateInput(defaultDate);
         setFormData({
-            type: selectedEmployeeId ? "weekly_off" : "weekly_off",
+            type: "weekly_off",
             employee_id: selectedEmployeeId ? Number(selectedEmployeeId) : "",
             date: defaultDate,
             end_date: "",
@@ -314,6 +316,7 @@ export default function EmployeeDayOff({ userRole, employees: employeesProp }) {
 
     const handleCreateSubmit = async (e) => {
         e.preventDefault();
+        if (!canManageSchedule) return;
         setFormError("");
 
         const needsEmployee = formData.type === "weekly_off" || formData.type === "leave";
@@ -722,7 +725,7 @@ export default function EmployeeDayOff({ userRole, employees: employeesProp }) {
 
             {/* ── Modal Form Buat Event / Jadwal Libur ── */}
             <Modal
-                isOpen={isCreateModalOpen}
+                isOpen={canManageSchedule && isCreateModalOpen}
                 onClose={() => !saving && setIsCreateModalOpen(false)}
                 title="Buat Event / Jadwal Libur"
                 maxWidth="max-w-lg"
