@@ -63,7 +63,7 @@ const EmployeeContent = () => {
                             transition={{ duration: 0.15 }}
                             className="space-y-6"
                         >
-                            <EmployeeDayOff userRole={userRole} />
+                            <EmployeeDayOff userRole={userRole} employees={employees} />
                         </motion.div>
                     )}
 

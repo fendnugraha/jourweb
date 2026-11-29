@@ -159,6 +159,7 @@ export default function Calendar({
     withHeader = true,
     onDateClick,
     onDeleteEvent,
+    onMonthChange,
     userRole,
     deletingId = null,
 }) {
@@ -173,9 +174,17 @@ export default function Calendar({
     const monthEnd = endOfMonth(currentMonth);
     const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
 
-    const nextMonth = () => setCurrentMonth((prev) => addMonths(prev, 1));
-    const prevMonth = () => setCurrentMonth((prev) => subMonths(prev, 1));
-    const goToToday = () => setCurrentMonth(new Date());
+    const updateMonth = (updater) => {
+        setCurrentMonth((prev) => {
+            const next = typeof updater === "function" ? updater(prev) : updater;
+            onMonthChange?.(next);
+            return next;
+        });
+    };
+
+    const nextMonth = () => updateMonth((prev) => addMonths(prev, 1));
+    const prevMonth = () => updateMonth((prev) => subMonths(prev, 1));
+    const goToToday = () => updateMonth(new Date());
 
     // Hari Senin sebagai awal minggu (0=Senin, 6=Minggu)
     const startOffset = (getDay(monthStart) + 6) % 7;

@@ -4,6 +4,9 @@ import { useAuth } from "@/app/utils/auth";
 import MainContent from "../../main";
 import imageCompression from "browser-image-compression";
 import { motion, AnimatePresence } from "motion/react";
+import useSWR from "swr";
+import { eachDayOfInterval, format, parseISO } from "date-fns";
+import idLocale from "date-fns/locale/id";
 import {
     Mail,
     ShieldCheck,
@@ -33,9 +36,11 @@ import {
     Contact2,
     EyeOff,
     Eye,
+    Bed,
+    CalendarDays,
 } from "lucide-react";
 import { calculateWorkDuration, DateTimeNow, formatDateTime, formatRupiah } from "@/app/utils/format";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Modal from "@/app/components/Modal";
 import { useUserAttendanceByContactMonthly } from "@/app/hooks/useUserAttendance";
@@ -93,6 +98,109 @@ export default function MyProfile() {
     const warehouse = user?.warehouse;
     const warning = employee?.warning_active;
 
+    // Fetching Jadwal Libur pribadi khusus karyawan yang sedang login (tanpa company_event karena event kantor bisa berupa lembur wajib)
+    const { data: rawMySchedules = [], isLoading: scheduleLoading } = useSWR(
+        employee?.id ? ["/api/employee-schedules", employee.id] : null,
+        ([url, empId]) =>
+            axios
+                .get(url, { params: { employee_id: empId } })
+                .then((res) => (Array.isArray(res.data) ? res.data : [])),
+        {
+            revalidateOnFocus: false,
+            fallbackData: [],
+        },
+    );
+
+    const SCHEDULE_TYPE_CONFIG = {
+        weekly_off: {
+            label: "Libur",
+            fullLabel: "Libur Mingguan",
+            priority: 1,
+            Icon: Bed,
+            dot: "bg-amber-500",
+            color: "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300 border-amber-200/80 dark:border-amber-500/30",
+        },
+        leave: {
+            label: "Cuti",
+            fullLabel: "Cuti / Izin",
+            priority: 2,
+            Icon: CalendarDays,
+            dot: "bg-rose-500",
+            color: "bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300 border-rose-200/80 dark:border-rose-500/30",
+        },
+    };
+
+    // Map jadwal libur pribadi per tanggal (YYYY-MM-DD -> array of items, utamakan weekly_off)
+    const scheduleMap = useMemo(() => {
+        const map = {};
+        const pushItem = (dateKey, item) => {
+            if (!map[dateKey]) map[dateKey] = [];
+            map[dateKey].push({ ...item, date: dateKey });
+            map[dateKey].sort(
+                (a, b) => (SCHEDULE_TYPE_CONFIG[a.type]?.priority ?? 99) - (SCHEDULE_TYPE_CONFIG[b.type]?.priority ?? 99),
+            );
+        };
+
+        (rawMySchedules || []).forEach((item) => {
+            // Utamakan hanya jadwal libur mingguan (dan cuti pribadi yang tidak ditolak), abaikan company_event
+            if (!item?.date || item.status === "rejected" || item.type === "company_event") return;
+            const startStr = item.date.slice(0, 10);
+            const endStr = item.end_date ? item.end_date.slice(0, 10) : null;
+
+            if (endStr && endStr > startStr) {
+                try {
+                    const days = eachDayOfInterval({
+                        start: parseISO(startStr),
+                        end: parseISO(endStr),
+                    });
+                    days.forEach((d) => pushItem(format(d, "yyyy-MM-dd"), item));
+                    return;
+                } catch {
+                    // fallback single date
+                }
+            }
+            pushItem(startStr, item);
+        });
+
+        return map;
+    }, [rawMySchedules]);
+
+    // Ringkasan jadwal libur bulan ini (untuk kartu di Tab Profil) & bulan aktif kalender (untuk Tab Kalender)
+    const currentRealMonthPrefix = today?.slice(0, 7) || format(new Date(), "yyyy-MM");
+    const activeCalMonthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+
+    const myThisMonthSchedules = useMemo(() => {
+        const list = [];
+        Object.entries(scheduleMap).forEach(([dateKey, items]) => {
+            if (!dateKey.startsWith(currentRealMonthPrefix)) return;
+            items.forEach((it) => list.push({ ...it, date: dateKey }));
+        });
+        return list.sort((a, b) => a.date.localeCompare(b.date));
+    }, [scheduleMap, currentRealMonthPrefix]);
+
+    const myActiveCalMonthSchedules = useMemo(() => {
+        const list = [];
+        Object.entries(scheduleMap).forEach(([dateKey, items]) => {
+            if (!dateKey.startsWith(activeCalMonthPrefix)) return;
+            items.forEach((it) => list.push({ ...it, date: dateKey }));
+        });
+        return list.sort((a, b) => a.date.localeCompare(b.date));
+    }, [scheduleMap, activeCalMonthPrefix]);
+
+    const nextUpcomingOff = useMemo(() => {
+        const todayStr = today?.slice(0, 10) || format(new Date(), "yyyy-MM-dd");
+        const futureDates = Object.keys(scheduleMap)
+            .filter((d) => d >= todayStr)
+            .sort();
+        if (futureDates.length === 0) return null;
+        const firstDate = futureDates[0];
+        return {
+            date: firstDate,
+            isToday: firstDate === todayStr,
+            items: scheduleMap[firstDate],
+        };
+    }, [scheduleMap, today]);
+
     const [userName, setUserName] = useState(user?.name || "");
     const [contactName, setContactName] = useState(contact?.name || "");
     const [contactEmail, setContactEmail] = useState(user?.email || "");
@@ -139,7 +247,7 @@ export default function MyProfile() {
 
     const navTabs = [
         { id: "profile", label: "Detail Profil & Penugasan", icon: UserCheck },
-        { id: "attendance", label: "Kalender & Riwayat Absensi", icon: CalendarCheck2 },
+        { id: "attendance", label: "Kalender Absensi & Libur", icon: CalendarCheck2 },
     ];
 
     const [uploading, setUploading] = useState(false);
@@ -593,8 +701,111 @@ export default function MyProfile() {
                                         )}
                                     </div>
 
-                                    {/* KOLOM KANAN (1-SPAN): KAS UTAMA & DETAIL AKUN */}
+                                    {/* KOLOM KANAN (1-SPAN): JADWAL LIBUR, KAS UTAMA & DETAIL AKUN */}
                                     <div className="space-y-6">
+                                        {/* CARD JADWAL LIBUR SAYA */}
+                                        {employee && (
+                                            <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
+                                                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                                                            <Bed className="w-4 h-4" />
+                                                        </div>
+                                                        <div>
+                                                            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                                                                Jadwal Libur Saya
+                                                            </h2>
+                                                            <p className="text-[10px] text-slate-400 capitalize">
+                                                                Bulan {format(new Date(), "MMMM yyyy", { locale: idLocale })}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-500/30">
+                                                        {myThisMonthSchedules.length} Hari
+                                                    </span>
+                                                </div>
+
+                                                {/* Highlight Libur Terdekat */}
+                                                {nextUpcomingOff && (
+                                                    <div
+                                                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                                                            nextUpcomingOff.isToday
+                                                                ? "bg-emerald-50/90 dark:bg-emerald-500/12 border-emerald-200 dark:border-emerald-500/30"
+                                                                : "bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800"
+                                                        }`}
+                                                    >
+                                                        <div>
+                                                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                                                                {nextUpcomingOff.isToday ? "Status Hari Ini" : "Libur Terdekat"}
+                                                            </span>
+                                                            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 capitalize">
+                                                                {format(parseISO(nextUpcomingOff.date), "EEEE, dd MMM yyyy", { locale: idLocale })}
+                                                            </span>
+                                                        </div>
+                                                        <span
+                                                            className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border shrink-0 ${
+                                                                SCHEDULE_TYPE_CONFIG[nextUpcomingOff.items[0]?.type]?.color ||
+                                                                SCHEDULE_TYPE_CONFIG.weekly_off.color
+                                                            }`}
+                                                        >
+                                                            {nextUpcomingOff.items[0]?.title ||
+                                                                SCHEDULE_TYPE_CONFIG[nextUpcomingOff.items[0]?.type]?.fullLabel ||
+                                                                "Libur"}
+                                                        </span>
+                                                    </div>
+                                                )}
+
+                                                {/* Daftar Tanggal Libur Bulan Ini */}
+                                                {scheduleLoading ? (
+                                                    <div className="py-4 flex items-center justify-center gap-2 text-xs text-slate-400">
+                                                        <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />
+                                                        <span>Memuat jadwal libur...</span>
+                                                    </div>
+                                                ) : myThisMonthSchedules.length > 0 ? (
+                                                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                                                        {myThisMonthSchedules.map((item, i) => {
+                                                            const cfg = SCHEDULE_TYPE_CONFIG[item.type] || SCHEDULE_TYPE_CONFIG.weekly_off;
+                                                            const isPast = item.date < (today?.slice(0, 10) || "");
+
+                                                            return (
+                                                                <div
+                                                                    key={`${item.id}-${item.date}-${i}`}
+                                                                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ${
+                                                                        isPast
+                                                                            ? "bg-slate-50/60 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60 opacity-65"
+                                                                            : "bg-white dark:bg-slate-800/60 border-slate-200/70 dark:border-slate-700/60"
+                                                                    }`}
+                                                                >
+                                                                    <div className="flex items-center gap-2 min-w-0">
+                                                                        <span className={`w-2 h-2 rounded-full shrink-0 ${cfg.dot}`} />
+                                                                        <span className="font-semibold text-slate-700 dark:text-slate-200 capitalize truncate">
+                                                                            {format(parseISO(item.date), "EEE, dd MMM", { locale: idLocale })}
+                                                                        </span>
+                                                                    </div>
+                                                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${cfg.color}`}>
+                                                                        {item.title || cfg.fullLabel}
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <p className="text-xs text-slate-400 italic text-center py-2">
+                                                        Belum ada jadwal libur tercatat di bulan ini.
+                                                    </p>
+                                                )}
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setActiveTab("attendance")}
+                                                    className="w-full py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700/80 text-xs font-semibold text-indigo-600 dark:text-indigo-400 transition-colors cursor-pointer"
+                                                >
+                                                    Lihat di Kalender Bulanan →
+                                                </button>
+                                            </div>
+                                        )}
+
                                         {/* CARD KAS UTAMA & LIMIT */}
                                         {(() => {
                                             const empReceivable = parseFloat(user?.contact?.employee_receivables_sum?.total || 0);
@@ -718,19 +929,21 @@ export default function MyProfile() {
                                             <CalendarIcon className="w-5 h-5" />
                                         </div>
                                         <div>
-                                            <h2 className="text-base font-bold text-slate-900 dark:text-white">Kalender Kehadiran</h2>
-                                            <p className="text-xs text-slate-400">Klik tanggal berpeta untuk melihat rincian presensi & koordinat GPS</p>
+                                            <h2 className="text-base font-bold text-slate-900 dark:text-white">Kalender Kehadiran & Jadwal Libur</h2>
+                                            <p className="text-xs text-slate-400">
+                                                Pantau jadwal libur bulanan Anda beserta riwayat presensi & koordinat GPS
+                                            </p>
                                         </div>
                                     </div>
 
                                     <div className="flex items-center gap-2 self-end sm:self-auto">
                                         <button
                                             onClick={prevMonth}
-                                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
                                         >
                                             <ChevronLeft className="w-4 h-4" />
                                         </button>
-                                        <span className="text-xs font-bold font-mono min-w-32 text-center">
+                                        <span className="text-xs font-bold font-mono min-w-32 text-center capitalize">
                                             {currentDate.toLocaleDateString("id-ID", {
                                                 month: "long",
                                                 year: "numeric",
@@ -738,26 +951,61 @@ export default function MyProfile() {
                                         </span>
                                         <button
                                             onClick={nextMonth}
-                                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
                                         >
                                             <ChevronRight className="w-4 h-4" />
                                         </button>
                                     </div>
                                 </div>
 
+                                {/* Ringkasan Jadwal Libur pada Bulan Kalender Aktif */}
+                                {employee && (
+                                    <div className="rounded-xl border border-amber-200/70 dark:border-amber-500/25 bg-amber-50/50 dark:bg-amber-500/8 p-3 space-y-2">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                                                <Bed className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                                Jadwal Libur Bulan Ini ({myActiveCalMonthSchedules.length} Hari)
+                                            </span>
+                                        </div>
+                                        {myActiveCalMonthSchedules.length > 0 ? (
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {myActiveCalMonthSchedules.map((sch, i) => {
+                                                    const cfg = SCHEDULE_TYPE_CONFIG[sch.type] || SCHEDULE_TYPE_CONFIG.weekly_off;
+                                                    return (
+                                                        <span
+                                                            key={`${sch.id}-${sch.date}-${i}`}
+                                                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${cfg.color}`}
+                                                        >
+                                                            <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
+                                                            <span className="capitalize">
+                                                                {format(parseISO(sch.date), "EEE, dd MMM", { locale: idLocale })}
+                                                            </span>
+                                                            <span className="opacity-80">• {sch.title || cfg.fullLabel}</span>
+                                                        </span>
+                                                    );
+                                                })}
+                                            </div>
+                                        ) : (
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400 italic">
+                                                Tidak ada jadwal libur atau cuti tercatat pada bulan ini.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
+
                                 {/* Indikator Legenda */}
-                                <div className="flex items-center gap-4 text-xs font-medium text-slate-500 pt-1 flex-wrap">
+                                <div className="flex items-center gap-3.5 text-xs font-medium text-slate-500 pt-1 flex-wrap">
                                     <div className="flex items-center gap-1.5">
                                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                                        <span>Normal / Tepat Waktu</span>
+                                        <span>Tepat Waktu</span>
                                     </div>
                                     <div className="flex items-center gap-1.5">
                                         <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-                                        <span>Terlambat (Late)</span>
+                                        <span>Telat / Cuti</span>
                                     </div>
                                     <div className="flex items-center gap-1.5">
                                         <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                                        <span>Excellent</span>
+                                        <span>Excellent / Libur Mingguan</span>
                                     </div>
                                     <div className="flex items-center gap-1.5">
                                         <span className="w-2.5 h-2.5 rounded-full bg-violet-500" />
@@ -774,13 +1022,15 @@ export default function MyProfile() {
                                     ))}
 
                                     {Array.from({ length: firstDayOfWeek }).map((_, idx) => (
-                                        <div key={`empty-${idx}`} className="h-16 sm:h-20 rounded-xl bg-slate-50/40 dark:bg-slate-800/20" />
+                                        <div key={`empty-${idx}`} className="min-h-16 sm:min-h-22 rounded-xl bg-slate-50/40 dark:bg-slate-800/20" />
                                     ))}
 
                                     {Array.from({ length: daysInMonth }).map((_, idx) => {
                                         const dayNum = idx + 1;
                                         const dateFormatted = `${year}-${String(month + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
                                         const attendance = attendanceMap[dateFormatted];
+                                        const daySchedules = scheduleMap[dateFormatted] || [];
+                                        const primarySchedule = daySchedules[0];
 
                                         return (
                                             <div
@@ -791,36 +1041,58 @@ export default function MyProfile() {
                                                         setIsModalOpen(true);
                                                     }
                                                 }}
-                                                className={`h-16 sm:h-20 p-1.5 rounded-xl border transition flex flex-col justify-between text-left relative ${
+                                                className={`min-h-16 sm:min-h-22 p-1.5 rounded-xl border transition flex flex-col justify-between text-left relative ${
                                                     attendance
                                                         ? "cursor-pointer hover:border-indigo-500 hover:shadow-xs border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80"
-                                                        : "border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/40"
+                                                        : primarySchedule
+                                                          ? "border-amber-200/90 dark:border-amber-500/30 bg-amber-50/30 dark:bg-amber-500/8"
+                                                          : "border-slate-100 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/40"
                                                 }`}
                                             >
-                                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{dayNum}</span>
-
-                                                {attendance && (
-                                                    <>
-                                                        <span className="hidden sm:inline font-semibold text-[11px] text-right font-mono text-slate-600 dark:text-slate-400">
+                                                <div className="flex items-center justify-between gap-1">
+                                                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">{dayNum}</span>
+                                                    {attendance && (
+                                                        <span className="hidden sm:inline font-semibold text-[10px] font-mono text-slate-500 dark:text-slate-400">
                                                             {attendance.time_in?.slice(0, 5)}
                                                         </span>
-                                                        <div className="space-y-1">
-                                                            {(() => {
-                                                                const config = STATUS_CONFIG[attendance.approval_status] || STATUS_CONFIG.Normal;
-                                                                const { Icon, label, color, iconStyle } = config;
+                                                    )}
+                                                </div>
 
-                                                                return (
-                                                                    <span
-                                                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold flex items-center justify-between border ${color}`}
-                                                                    >
-                                                                        <Icon className={iconStyle} />
-                                                                        <span className="truncate">{label}</span>
-                                                                    </span>
-                                                                );
-                                                            })()}
-                                                        </div>
-                                                    </>
-                                                )}
+                                                <div className="space-y-1 mt-1">
+                                                    {primarySchedule && (() => {
+                                                        const schCfg =
+                                                            SCHEDULE_TYPE_CONFIG[primarySchedule.type] || SCHEDULE_TYPE_CONFIG.weekly_off;
+                                                        const SchIcon = schCfg.Icon;
+                                                        return (
+                                                            <span
+                                                                title={primarySchedule.title || schCfg.fullLabel}
+                                                                className={`px-1 sm:px-1.5 py-0.5 rounded text-[9.5px] sm:text-[10px] font-bold flex items-center gap-1 border ${schCfg.color}`}
+                                                            >
+                                                                <SchIcon className="w-2.5 h-2.5 shrink-0 hidden sm:inline" />
+                                                                <span className="truncate">
+                                                                    {primarySchedule.type === "company_event"
+                                                                        ? primarySchedule.title || schCfg.label
+                                                                        : schCfg.label}
+                                                                </span>
+                                                            </span>
+                                                        );
+                                                    })()}
+
+                                                    {attendance &&
+                                                        (() => {
+                                                            const config = STATUS_CONFIG[attendance.approval_status] || STATUS_CONFIG.Normal;
+                                                            const { Icon, label, color, iconStyle } = config;
+
+                                                            return (
+                                                                <span
+                                                                    className={`px-1 sm:px-1.5 py-0.5 rounded text-[9.5px] sm:text-[10px] font-bold flex items-center justify-between border ${color}`}
+                                                                >
+                                                                    <Icon className={`${iconStyle} hidden sm:inline`} />
+                                                                    <span className="truncate">{label}</span>
+                                                                </span>
+                                                            );
+                                                        })()}
+                                                </div>
                                             </div>
                                         );
                                     })}
