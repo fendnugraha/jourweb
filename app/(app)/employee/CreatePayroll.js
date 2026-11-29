@@ -3,8 +3,9 @@
 import Dropdown from "@/app/components/Dropdown";
 import Modal from "@/app/components/Modal";
 import { DateTimeNow, formatNumber, formatRupiah } from "@/app/utils/format";
-import { AlarmClockPlus, AlertCircle, Clock, Pencil, Play, Plus, ReceiptText, Search, Star, Undo2, Wallet } from "lucide-react";
+import { AlarmClockPlus, AlertCircle, Clock, Loader2, Pencil, Play, Plus, ReceiptText, RefreshCw, Search, Star, Undo2, Wallet } from "lucide-react";
 import { useState } from "react";
+import { useSWRConfig } from "swr";
 import CreateSalaryComponents from "./CreateSalaryComponent";
 import axios from "@/app/utils/axios";
 import PayrollDetail from "./PayrollDetail";
@@ -23,6 +24,7 @@ const getStoredProcessData = () => {
 
 const CreatePayroll = ({ notification }) => {
     const { thisMonth, thisYear } = DateTimeNow();
+    const { mutate: globalMutate } = useSWRConfig();
 
     const [processData, setProcessData] = useState(getStoredProcessData);
 
@@ -33,9 +35,10 @@ const CreatePayroll = ({ notification }) => {
     const [month, setMonth] = useState(storedMonth || thisMonth);
     const [year, setYear] = useState(storedYear || thisYear);
     const [loading, setLoading] = useState(false);
+    const [syncing, setSyncing] = useState(false);
     const [payrollType, setPayrollType] = useState("monthly");
 
-    const { employees } = useEmployee(month, year);
+    const { employees, mutate: mutateEmployees } = useEmployee(month, year);
     const { accounts = [] } = useAccounts();
     const [selectedEmployee, setSelectedEmployee] = useState(null);
 
@@ -74,75 +77,229 @@ const CreatePayroll = ({ notification }) => {
         localStorage.setItem("processData", JSON.stringify(data));
     };
 
-    const AddToProcessData = (employees, month, year, payroll = true) => {
-        const payload = employees
+    const resolveDefaultInstallmentAccount = (employee, installmentAmount) => {
+        const latestInstallmentCredId = Number(employee.contact?.latest_installment_receivable?.journal?.cred_id) || 1;
+        const defaultInstallmentAccountId = installmentAmount > 0 ? latestInstallmentCredId : 1;
+        const matchedAcc =
+            defaultInstallmentAccountId > 1 ? accounts.find((a) => Number(a.id) === defaultInstallmentAccountId) : null;
+        const matchedWhName = matchedAcc?.warehouse?.name ? matchedAcc.warehouse.name.replace(/^konter\s*/i, "") : null;
+        const defaultInstallmentAccountName =
+            installmentAmount > 0
+                ? defaultInstallmentAccountId === 1
+                    ? "Potong Laba (Pendapatan)"
+                    : matchedAcc
+                      ? matchedWhName && matchedAcc.warehouse_id !== 1
+                          ? `${matchedAcc.name} (${matchedWhName})`
+                          : matchedAcc.name
+                      : `Akun #${defaultInstallmentAccountId}`
+                : null;
+
+        return { defaultInstallmentAccountId, defaultInstallmentAccountName };
+    };
+
+    const buildEmployeePayrollEntry = (employee, targetMonth, targetYear, payroll = true) => {
+        const lateCount = employee.attendances?.filter((item) => item.approval_status === "Late").length || 0;
+        const overtimeCount = employee.attendances?.filter((item) => item.approval_status === "Overtime").length || 0;
+
+        const receivable = Math.max(Number(employee.contact?.employee_receivables_sum?.total) || 0, 0);
+        const installment = Math.max(Number(employee.contact?.installment_receivables_sum?.total) || 0, 0);
+        const { defaultInstallmentAccountId, defaultInstallmentAccountName } = resolveDefaultInstallmentAccount(
+            employee,
+            installment,
+        );
+
+        const deductions = [
+            ...(employee.salary_components
+                ?.filter((sc) => sc.type === "deduction")
+                .map((sc) => ({
+                    name: sc.name,
+                    amount: Number(sc.amount),
+                })) || []),
+            ...(lateCount > 0
+                ? [
+                      {
+                          name: "Denda Keterlambatan",
+                          amount: lateCount * 10000,
+                      },
+                  ]
+                : []),
+        ];
+
+        const totalSavings = deductions?.filter((d) => d.name === "Simpanan Wajib").reduce((sum, d) => sum + d.amount, 0) || 0;
+
+        return {
+            employee_id: employee.id,
+            contact_id: employee.contact_id,
+            name: employee.contact?.name,
+            ...(payroll && {
+                basic_salary: employee.base_salary,
+                commission: employee.salary_components?.filter((sc) => sc.type === "allowance").reduce((sum, sc) => sum + Number(sc.amount), 0) || 0,
+                overtime: overtimeCount > 0 ? overtimeCount * 100000 : 0,
+                employee_receivable: receivable,
+                installment_receivable: installment,
+                raw_employee_receivable: receivable,
+                raw_installment_total: installment,
+                installment_account_id: defaultInstallmentAccountId,
+                installment_account_name: defaultInstallmentAccountName,
+                attendances: employee.attendances || [],
+                total_savings: totalSavings,
+                deductions,
+            }),
+            month: targetMonth || storedMonth,
+            year: targetYear || storedYear,
+            bonuses: [],
+        };
+    };
+
+    const AddToProcessData = (employeesList, targetMonth, targetYear, payroll = true) => {
+        const payload = (employeesList || [])
             .filter((employee) => employee.status === "active")
-            .map((employee) => {
-                const lateCount = employee.attendances?.filter((item) => item.approval_status === "Late").length || 0;
-                const overtimeCount = employee.attendances?.filter((item) => item.approval_status === "Overtime").length || 0;
-
-                const receivable = Number(employee.contact?.employee_receivables_sum?.total) || 0;
-                const installment = Number(employee.contact?.installment_receivables_sum?.total) || 0;
-
-                // Ambil sumber dana dari jurnal pencairan cicilan terakhir (ID 1 = Potong Laba, > 1 = Kas Modal)
-                const latestInstallmentCredId = Number(employee.contact?.latest_installment_receivable?.journal?.cred_id) || 1;
-                const defaultInstallmentAccountId = installment > 0 ? latestInstallmentCredId : 1;
-                const matchedAcc =
-                    defaultInstallmentAccountId > 1 ? accounts.find((a) => Number(a.id) === defaultInstallmentAccountId) : null;
-                const matchedWhName = matchedAcc?.warehouse?.name ? matchedAcc.warehouse.name.replace(/^konter\s*/i, "") : null;
-                const defaultInstallmentAccountName =
-                    installment > 0
-                        ? defaultInstallmentAccountId === 1
-                            ? "Potong Laba (Pendapatan)"
-                            : matchedAcc
-                              ? matchedWhName && matchedAcc.warehouse_id !== 1
-                                  ? `${matchedAcc.name} (${matchedWhName})`
-                                  : matchedAcc.name
-                              : `Akun #${defaultInstallmentAccountId}`
-                        : null;
-
-                const deductions = [
-                    ...(employee.salary_components
-                        ?.filter((sc) => sc.type === "deduction")
-                        .map((sc) => ({
-                            name: sc.name,
-                            amount: Number(sc.amount),
-                        })) || []),
-                    ...(lateCount > 0
-                        ? [
-                              {
-                                  name: "Denda Keterlambatan",
-                                  amount: lateCount * 10000,
-                              },
-                          ]
-                        : []),
-                ];
-
-                const totalSavings = deductions?.filter((d) => d.name === "Simpanan Wajib").reduce((sum, d) => sum + d.amount, 0) || 0;
-
-                return {
-                    employee_id: employee.id,
-                    contact_id: employee.contact_id,
-                    name: employee.contact?.name,
-                    ...(payroll && {
-                        basic_salary: employee.base_salary,
-                        commission: employee.salary_components?.filter((sc) => sc.type === "allowance").reduce((sum, sc) => sum + Number(sc.amount), 0) || 0,
-                        overtime: overtimeCount > 0 ? overtimeCount * 100000 : 0,
-                        employee_receivable: receivable > 0 ? receivable : 0,
-                        installment_receivable: installment > 0 ? installment : 0,
-                        installment_account_id: defaultInstallmentAccountId,
-                        installment_account_name: defaultInstallmentAccountName,
-                        attendances: employee.attendances || [],
-                        total_savings: totalSavings,
-                        deductions,
-                    }),
-                    month: month || storedMonth,
-                    year: year || storedYear,
-                    bonuses: [],
-                };
-            });
+            .map((employee) => buildEmployeePayrollEntry(employee, targetMonth, targetYear, payroll));
 
         updateLocalStorage(payload);
+    };
+
+    // Sinkronisasi ulang data Absensi & Piutang terbaru dari server TANPA mereset editan manual (gaji, bonus, potongan, cicilan bulanan)
+    const handleRefreshAttendanceAndReceivable = async () => {
+        if (syncing || processData.length === 0) return;
+
+        const targetMonth = storedMonth || month;
+        const targetYear = storedYear || year;
+
+        setSyncing(true);
+        try {
+            const response = await axios.get("/api/employees", {
+                params: { month: targetMonth, year: targetYear },
+            });
+            const freshEmployees = response.data?.data || [];
+            await mutateEmployees(freshEmployees, false);
+
+            const prevMap = new Map(processData.map((item) => [Number(item.employee_id), item]));
+            let changedCount = 0;
+
+            const syncedPayload = freshEmployees
+                .filter((emp) => emp.status === "active")
+                .map((emp) => {
+                    const existing = prevMap.get(Number(emp.id));
+                    if (!existing) {
+                        changedCount++;
+                        return buildEmployeePayrollEntry(emp, targetMonth, targetYear, true);
+                    }
+
+                    const freshAttendances = emp.attendances || [];
+                    const lateCount = freshAttendances.filter((a) => a.approval_status === "Late").length;
+                    const overtimeCount = freshAttendances.filter((a) => a.approval_status === "Overtime").length;
+
+                    const prevGood = existing.attendances?.filter((a) => a.approval_status === "Good").length || 0;
+                    const prevLate = existing.attendances?.filter((a) => a.approval_status === "Late").length || 0;
+                    const prevOt = existing.attendances?.filter((a) => a.approval_status === "Overtime").length || 0;
+                    const nextGood = freshAttendances.filter((a) => a.approval_status === "Good").length;
+
+                    // Hanya hitung ulang nominal lembur jika jumlah absensi Overtime berubah (agar editan lembur manual karyawan lain tetap aman)
+                    const nextOvertime =
+                        prevOt === overtimeCount
+                            ? Number(existing.overtime || 0)
+                            : overtimeCount > 0
+                              ? overtimeCount * 100000
+                              : 0;
+
+                    // Hanya hitung ulang "Denda Keterlambatan" jika jumlah absensi Late berubah (agar dispensasi manual pada karyawan lain tetap aman)
+                    let nextDeductions = Array.isArray(existing.deductions) ? [...existing.deductions] : [];
+                    if (prevLate !== lateCount) {
+                        const preservedDeductions = nextDeductions.filter((d) => d.name !== "Denda Keterlambatan");
+                        nextDeductions = [
+                            ...preservedDeductions,
+                            ...(lateCount > 0 ? [{ name: "Denda Keterlambatan", amount: lateCount * 10000 }] : []),
+                        ];
+                    }
+                    const nextTotalSavings =
+                        nextDeductions.filter((d) => d.name?.trim() === "Simpanan Wajib").reduce((sum, d) => sum + Number(d.amount || 0), 0) || 0;
+
+                    // Sinkronisasi Piutang Kasbon & Cicilan
+                    const freshReceivable = Math.max(Number(emp.contact?.employee_receivables_sum?.total) || 0, 0);
+                    const freshInstallment = Math.max(Number(emp.contact?.installment_receivables_sum?.total) || 0, 0);
+                    const { defaultInstallmentAccountId, defaultInstallmentAccountName } = resolveDefaultInstallmentAccount(
+                        emp,
+                        freshInstallment,
+                    );
+
+                    // Kasbon: jika saldo kasbon di server berubah (atau belum pernah disimpan raw-nya), update ke saldo terbaru
+                    const nextEmployeeReceivable =
+                        existing.raw_employee_receivable !== undefined && existing.raw_employee_receivable === freshReceivable
+                            ? Number(existing.employee_receivable || 0)
+                            : freshReceivable;
+
+                    // Cicilan: pertahankan nominal cicilan bulanan & akun tujuan yang sudah diedit manual jika total sisa cicilan di server tidak berubah
+                    let nextInstallmentReceivable = freshInstallment;
+                    let nextInstallmentAccountId = defaultInstallmentAccountId;
+                    let nextInstallmentAccountName = defaultInstallmentAccountName;
+
+                    if (freshInstallment <= 0) {
+                        nextInstallmentReceivable = 0;
+                    } else if (existing.raw_installment_total !== undefined) {
+                        if (existing.raw_installment_total === freshInstallment) {
+                            nextInstallmentReceivable = Math.min(Number(existing.installment_receivable ?? freshInstallment), freshInstallment);
+                            nextInstallmentAccountId = existing.installment_account_id || existing.account_id || defaultInstallmentAccountId;
+                            nextInstallmentAccountName = existing.installment_account_name || defaultInstallmentAccountName;
+                        }
+                    } else if (
+                        Number(existing.installment_receivable) > 0 &&
+                        Number(existing.installment_receivable) < freshInstallment
+                    ) {
+                        nextInstallmentReceivable = Number(existing.installment_receivable);
+                        nextInstallmentAccountId = existing.installment_account_id || existing.account_id || defaultInstallmentAccountId;
+                        nextInstallmentAccountName = existing.installment_account_name || defaultInstallmentAccountName;
+                    }
+
+                    const hasDiff =
+                        prevGood !== nextGood ||
+                        prevLate !== lateCount ||
+                        prevOt !== overtimeCount ||
+                        Number(existing.overtime || 0) !== nextOvertime ||
+                        Number(existing.employee_receivable || 0) !== nextEmployeeReceivable ||
+                        Number(existing.installment_receivable || 0) !== nextInstallmentReceivable;
+
+                    if (hasDiff) changedCount++;
+
+                    return {
+                        ...existing,
+                        name: emp.contact?.name || existing.name,
+                        overtime: nextOvertime,
+                        attendances: freshAttendances,
+                        deductions: nextDeductions,
+                        total_savings: nextTotalSavings,
+                        employee_receivable: nextEmployeeReceivable,
+                        installment_receivable: nextInstallmentReceivable,
+                        raw_employee_receivable: freshReceivable,
+                        raw_installment_total: freshInstallment,
+                        installment_account_id: nextInstallmentAccountId,
+                        installment_account_name: nextInstallmentAccountName,
+                        account_id: nextInstallmentAccountId,
+                    };
+                });
+
+            updateLocalStorage(syncedPayload);
+
+            if (selectedEmployee) {
+                const updatedSel = syncedPayload.find((i) => Number(i.employee_id) === Number(selectedEmployee.employee_id));
+                if (updatedSel) setSelectedEmployee(updatedSel);
+            }
+
+            if (typeof notification === "function") {
+                notification(
+                    changedCount > 0
+                        ? `Absensi & piutang berhasil disinkronkan (${changedCount} data karyawan diperbarui).`
+                        : "Data absensi & piutang sudah paling baru.",
+                );
+            }
+        } catch (error) {
+            console.error("Gagal sinkronisasi absensi & piutang:", error);
+            if (typeof notification === "function") {
+                notification(error.response?.data?.message || "Gagal memperbarui data absensi & piutang.");
+            }
+        } finally {
+            setSyncing(false);
+        }
     };
 
     const totalSalary = processData.reduce((total, item) => total + Number(item.basic_salary || 0), 0);
@@ -239,8 +396,34 @@ const CreatePayroll = ({ notification }) => {
         setLoading(true);
 
         try {
+            // Kirim struktur payload bersih persis sesuai kontrak PayrollController::store
+            const sanitizedEmployees = processData.map((item) => {
+                const resolvedAccId = Number(item.installment_account_id || item.account_id || 1);
+                return {
+                    employee_id: item.employee_id,
+                    contact_id: item.contact_id,
+                    name: item.name,
+                    basic_salary: Number(item.basic_salary) || 0,
+                    commission: Number(item.commission) || 0,
+                    overtime: Number(item.overtime) || 0,
+                    employee_receivable: Number(item.employee_receivable) || 0,
+                    installment_receivable: Number(item.installment_receivable) || 0,
+                    installment_account_id: resolvedAccId,
+                    account_id: resolvedAccId,
+                    total_savings: Number(item.total_savings) || 0,
+                    bonuses: Array.isArray(item.bonuses)
+                        ? item.bonuses.map((b) => ({ name: b.name, amount: Number(b.amount) || 0 }))
+                        : [],
+                    deductions: Array.isArray(item.deductions)
+                        ? item.deductions.map((d) => ({ name: d.name, amount: Number(d.amount) || 0 }))
+                        : [],
+                    month: item.month || month,
+                    year: item.year || year,
+                };
+            });
+
             const response = await axios.post("/api/payrolls", {
-                employees: processData,
+                employees: sanitizedEmployees,
                 month,
                 year,
                 type: payrollType,
@@ -249,6 +432,7 @@ const CreatePayroll = ({ notification }) => {
             notification(response.data?.message || "Payroll berhasil disimpan");
             setIsModalOpen(false);
             clearProcessData();
+            await Promise.all([mutateEmployees(), globalMutate("/api/get-payroll")]);
         } catch (error) {
             console.error(error);
             notification(error.response?.data?.message || "Terjadi kesalahan saat menyimpan payroll");
@@ -274,48 +458,59 @@ const CreatePayroll = ({ notification }) => {
                             className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-4 text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-100"
                         />
                     </div>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setModalFormActive("summary");
-                            setModalTitle("Payroll Summary");
-                            setIsModalOpen(true);
-                        }}
-                        className="w-full sm:w-auto inline-flex items-center justify-between gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:bg-indigo-600 dark:hover:bg-indigo-500 transition-colors"
-                        hidden={processData.length === 0}
-                    >
-                        <span className="flex gap-1 items-center">
-                            <ReceiptText className="h-4 w-4" /> {month}/{year}
-                        </span>
-                        <span>{formatRupiah(totalPayrollRequest)}</span>
-                    </button>
+                    {processData.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setModalFormActive("summary");
+                                setModalTitle("Payroll Summary");
+                                setIsModalOpen(true);
+                            }}
+                            className="w-full sm:w-auto inline-flex items-center justify-between gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 dark:bg-indigo-600 dark:hover:bg-indigo-500 cursor-pointer transition-colors"
+                        >
+                            <span className="flex gap-1 items-center">
+                                <ReceiptText className="h-4 w-4" /> {month}/{year}
+                            </span>
+                            <span>{formatRupiah(totalPayrollRequest)}</span>
+                        </button>
+                    )}
                 </div>
 
                 {/* Action Button */}
-                <div className="flex gap-4">
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setModalFormActive("bonus-deduction");
-                            setModalTitle("Bonus/Potongan");
-                            setIsModalOpen(true);
-                        }}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-amber-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-500 dark:bg-amber-600 dark:hover:bg-amber-500 transition-colors"
-                        hidden={processData.length === 0}
-                    >
-                        <Plus className="h-4 w-4" />
-                        <span>Bonus/Potongan</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={clearProcessData}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-red-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 dark:bg-red-600 dark:hover:bg-red-500 transition-colors"
-                        hidden={processData.length === 0}
-                    >
-                        <Undo2 className="h-4 w-4" />
-                        <span>Reset</span>
-                    </button>
-                </div>
+                {processData.length > 0 && (
+                    <div className="flex flex-wrap gap-2.5">
+                        <button
+                            type="button"
+                            disabled={syncing}
+                            onClick={handleRefreshAttendanceAndReceivable}
+                            title="Sinkronkan perubahan absensi & piutang terbaru tanpa menghapus editan manual"
+                            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-60 cursor-pointer transition-colors"
+                        >
+                            <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+                            <span>{syncing ? "Syncing..." : "Refresh Absen & Piutang"}</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setModalFormActive("bonus-deduction");
+                                setModalTitle("Bonus/Potongan");
+                                setIsModalOpen(true);
+                            }}
+                            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-amber-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-amber-500 cursor-pointer transition-colors"
+                        >
+                            <Plus className="h-4 w-4" />
+                            <span>Bonus/Potongan</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={clearProcessData}
+                            className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-red-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-red-500 cursor-pointer transition-colors"
+                        >
+                            <Undo2 className="h-4 w-4" />
+                            <span>Reset</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             <div className="data-table-wrapper overflow-x-auto">

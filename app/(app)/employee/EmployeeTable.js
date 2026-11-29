@@ -1,3 +1,4 @@
+import DropdownMenu from "@/app/components/DropdownMenu";
 import Modal from "@/app/components/Modal";
 import {
     AlertCircle,
@@ -5,9 +6,12 @@ import {
     BellRing,
     Briefcase,
     Calendar,
+    ChevronDown,
     ClockAlert,
+    Coins,
     DollarSign,
     Edit2,
+    FileWarning,
     Mars,
     ShieldCheck,
     TrendingDown,
@@ -17,6 +21,7 @@ import {
     Venus,
 } from "lucide-react";
 import EditEmployee from "./EditEmployee";
+import WarningForm from "./WarningForm";
 import { calculateContractTillEnd, calculateWorkDuration, formatLongDate, formatRupiah } from "@/app/utils/format";
 import { useMemo, useState } from "react";
 import Image from "next/image";
@@ -71,8 +76,19 @@ function EmploymentStatusBadge({ employee, formatLongDate }) {
 }
 
 const EmployeeTable = ({ contacts, notification, mutate, filteredEmployee, selectedEmployee, setSelectedEmployeeId }) => {
-    const [isModalOpen, setIsModalOpen] = useState(false);
-    const [modalTitle, setModalTitle] = useState("Edit Employee");
+    const [activeModalType, setActiveModalType] = useState(null); // "personal" | "component" | "warning" | null
+    const [warningDefaultTab, setWarningDefaultTab] = useState("form");
+    const [modalTitle, setModalTitle] = useState("");
+
+    const openEmployeeModal = (employee, type, subTab = "form") => {
+        const empName = employee?.contact?.name || "Karyawan";
+        setSelectedEmployeeId(employee.id);
+        setActiveModalType(type);
+        if (type === "warning") setWarningDefaultTab(subTab);
+        if (type === "personal") setModalTitle(`Edit Data Karyawan — ${empName}`);
+        else if (type === "component") setModalTitle(`Tunjangan & Potongan — ${empName}`);
+        else if (type === "warning") setModalTitle(`Surat Peringatan (SP) — ${empName}`);
+    };
 
     // Hitung Karyawan dengan Kontrak Berakhir (<= 30 Hari atau Kedaluwarsa)
     const expiringEmployees = useMemo(() => {
@@ -218,13 +234,35 @@ const EmployeeTable = ({ contacts, notification, mutate, filteredEmployee, selec
                                                     </div>
                                                     <div>
                                                         <div className="font-semibold text-slate-800 dark:text-slate-100 text-xs">{name}</div>
-                                                        {employee.warning_active && (
-                                                            <div className="flex items-center gap-1 mt-0.5">
-                                                                <span className="font-bold bg-red-500 px-2 text-white text-[10px] rounded-full py-0.5">
+                                                        {employee.warning_active ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEmployeeModal(employee, "warning", "history")}
+                                                                title="Klik untuk kelola durasi / riwayat SP"
+                                                                className="flex items-center gap-1.5 mt-0.5 cursor-pointer group/sp"
+                                                            >
+                                                                <span className="font-bold bg-rose-500 group-hover/sp:bg-rose-600 px-2 text-white text-[10px] rounded-full py-0.5 transition-colors">
                                                                     {employee.warning_active?.level}
                                                                 </span>
-                                                                <span className="text-[10px] text-red-500">Exp: {employee.warning_active?.expired_date}</span>
-                                                            </div>
+                                                                <span className="text-[10px] text-rose-500 font-medium group-hover/sp:underline">
+                                                                    Exp: {employee.warning_active?.expired_date}
+                                                                </span>
+                                                                {employee.warnings?.length > 1 && (
+                                                                    <span className="text-[10px] text-slate-400">
+                                                                        ({employee.warnings.length} riwayat)
+                                                                    </span>
+                                                                )}
+                                                            </button>
+                                                        ) : (
+                                                            employee.warnings?.length > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openEmployeeModal(employee, "warning", "history")}
+                                                                    className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 transition-colors cursor-pointer"
+                                                                >
+                                                                    <span>Riwayat SP: {employee.warnings.length}x</span>
+                                                                </button>
+                                                            )
                                                         )}
                                                         {/* Badge Notifikasi Kontrak Berakhir ~1 Bulan di Kolom Nama */}
                                                         {diffDays !== null && diffDays <= 30 && (
@@ -322,20 +360,38 @@ const EmployeeTable = ({ contacts, notification, mutate, filteredEmployee, selec
                                                 </span>
                                             </td>
 
-                                            {/* 9. Action Button */}
+                                            {/* 9. Action Dropdown */}
                                             <td className="px-5 py-3.5 text-center">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setSelectedEmployeeId(employee.id);
-                                                        setModalTitle(`Edit Employee: ${name}`);
-                                                        setIsModalOpen(true);
-                                                    }}
-                                                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200/60 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-950/30 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-600 hover:text-white dark:text-indigo-400 dark:hover:bg-indigo-600 dark:hover:text-white transition-all cursor-pointer shadow-2xs"
-                                                >
-                                                    <Edit2 className="h-3.5 w-3.5" />
-                                                    <span>Edit</span>
-                                                </button>
+                                                <DropdownMenu
+                                                    ariaLabel={`Menu aksi ${name}`}
+                                                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200/70 dark:border-indigo-800/60 bg-indigo-50/60 dark:bg-indigo-950/30 px-3 py-1.5 text-xs font-semibold text-indigo-600 hover:bg-indigo-600 hover:text-white dark:text-indigo-400 dark:hover:bg-indigo-600 dark:hover:text-white transition-all cursor-pointer shadow-2xs"
+                                                    title={
+                                                        <>
+                                                            <span>Aksi</span>
+                                                            <ChevronDown className="h-3.5 w-3.5" />
+                                                        </>
+                                                    }
+                                                    items={[
+                                                        {
+                                                            label: "Edit Data Karyawan",
+                                                            icon: <Edit2 className="h-3.5 w-3.5 text-indigo-500" />,
+                                                            onClick: () => openEmployeeModal(employee, "personal"),
+                                                        },
+                                                        {
+                                                            label: "Tunjangan & Potongan",
+                                                            icon: <Coins className="h-3.5 w-3.5 text-emerald-500" />,
+                                                            onClick: () => openEmployeeModal(employee, "component"),
+                                                        },
+                                                        {
+                                                            label:
+                                                                employee.warnings?.length > 0
+                                                                    ? `Surat Peringatan (${employee.warnings.length})`
+                                                                    : "Surat Peringatan (SP)",
+                                                            icon: <FileWarning className="h-3.5 w-3.5 text-rose-500" />,
+                                                            onClick: () => openEmployeeModal(employee, "warning"),
+                                                        },
+                                                    ]}
+                                                />
                                             </td>
                                         </tr>
                                     );
@@ -355,17 +411,34 @@ const EmployeeTable = ({ contacts, notification, mutate, filteredEmployee, selec
                     </table>
                 </div>
             </div>
-            <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={modalTitle} maxWidth="max-w-2xl">
-                {modalTitle === "Add Employee" ? (
-                    <h1>Add Employee</h1>
-                ) : (
+
+            {/* Modal Terpisah Sesuai Aksi (Personal / Tunjangan & Potongan / Surat Peringatan) */}
+            <Modal
+                isOpen={Boolean(activeModalType && selectedEmployee)}
+                onClose={() => setActiveModalType(null)}
+                title={modalTitle}
+                maxWidth="max-w-2xl"
+            >
+                {selectedEmployee && activeModalType === "warning" && (
+                    <WarningForm
+                        key={`warning-${selectedEmployee.id}-${warningDefaultTab}`}
+                        isModalOpen={(open) => !open && setActiveModalType(null)}
+                        notification={notification}
+                        employee={selectedEmployee}
+                        mutate={mutate}
+                        defaultTab={warningDefaultTab}
+                    />
+                )}
+
+                {selectedEmployee && (activeModalType === "personal" || activeModalType === "component") && (
                     <EditEmployee
-                        key={selectedEmployee?.id}
+                        key={`${activeModalType}-${selectedEmployee.id}`}
                         employee={selectedEmployee}
                         contacts={contacts}
-                        isModalOpen={setIsModalOpen}
+                        isModalOpen={(open) => !open && setActiveModalType(null)}
                         notification={notification}
                         mutate={mutate}
+                        mode={activeModalType}
                     />
                 )}
             </Modal>

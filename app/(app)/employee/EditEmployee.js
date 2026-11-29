@@ -3,7 +3,6 @@ import axios from "@/app/utils/axios";
 import { formatNumber, formatLongDate } from "@/app/utils/format";
 import { AlertCircle, Briefcase, Calendar, Camera, Loader2, Trash2, User } from "lucide-react";
 import { useState } from "react";
-import WarningForm from "./WarningForm";
 import Image from "next/image";
 
 // Helper fungsi untuk format initial state
@@ -39,7 +38,7 @@ const calculateEndDateStr = (startDateStr, months) => {
     return `${year}-${month}-${day}`;
 };
 
-const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, mutate }) => {
+const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, mutate, mode = "personal" }) => {
     const [formData, setFormData] = useState(() => formatFormData(employee));
     const [formDataComponent, setFormDataComponent] = useState({
         employee_id: employee.id,
@@ -49,7 +48,6 @@ const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, muta
     });
     const [formError, setFormError] = useState(null);
     const [loading, setLoading] = useState(false);
-    const [activeTab, setActiveTab] = useState("personal");
 
     // Mode pilihan kontrak: "duration" (durasi cepat) vs "custom" (pilih tanggal spesifik)
     const [contractMode, setContractMode] = useState("duration");
@@ -157,45 +155,7 @@ const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, muta
 
     return (
         <div className="space-y-4">
-            <div className="mb-2">
-                <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800">
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("personal")}
-                        className={`py-1.5 rounded-lg text-xs font-semibold text-center transition-all ${
-                            activeTab === "personal"
-                                ? "bg-white text-indigo-600 shadow-xs dark:bg-slate-700 dark:text-indigo-400"
-                                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 hover:dark:text-slate-300"
-                        }`}
-                    >
-                        Personal
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("component")}
-                        className={`py-1.5 rounded-lg text-xs font-semibold text-center transition-all ${
-                            activeTab === "component"
-                                ? "bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400"
-                                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 hover:dark:text-slate-300"
-                        }`}
-                    >
-                        Tunjangan & Potongan
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab("warning")}
-                        className={`py-1.5 rounded-lg text-xs font-semibold text-center transition-all ${
-                            activeTab === "warning"
-                                ? "bg-white text-red-600 shadow-xs dark:bg-slate-700 dark:text-red-400"
-                                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 hover:dark:text-slate-300"
-                        }`}
-                    >
-                        Beri Peringatan
-                    </button>
-                </div>
-            </div>
-
-            {activeTab === "personal" && (
+            {mode === "personal" && (
                 <form onSubmit={handleSubmit} className="space-y-4">
                     {formError && (
                         <div className="p-3 bg-rose-50 text-rose-700 text-xs rounded-xl flex items-center gap-2 dark:bg-rose-950/30 dark:text-rose-300 border border-rose-200 dark:border-rose-900">
@@ -551,16 +511,16 @@ const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, muta
                 </form>
             )}
 
-            {activeTab === "component" && (
-                <>
-                    <form onSubmit={handleSubmitComponent}>
-                        <div className="flex gap-2">
+            {mode === "component" && (
+                <div className="space-y-4">
+                    <form onSubmit={handleSubmitComponent} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                        <div className="sm:col-span-5">
                             <input
                                 id="emp-component-name"
                                 type="text"
                                 required
                                 value={formDataComponent.name}
-                                placeholder="Name (Ex: Tunjangan Jabatan)"
+                                placeholder="Nama komponen (Ex: Tunjangan Jabatan)"
                                 onChange={(e) =>
                                     setFormDataComponent({
                                         ...formDataComponent,
@@ -569,20 +529,24 @@ const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, muta
                                 }
                                 className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white px-3.5 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                             />
+                        </div>
+                        <div className="sm:col-span-3">
                             <input
                                 id="emp-component-amount"
                                 type="number"
                                 required
                                 value={formDataComponent.amount}
-                                placeholder="Rp."
+                                placeholder="Nominal Rp"
                                 onChange={(e) =>
                                     setFormDataComponent({
                                         ...formDataComponent,
                                         amount: parseFloat(e.target.value) || 0,
                                     })
                                 }
-                                className="w-1/3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white px-3.5 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white px-3.5 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                             />
+                        </div>
+                        <div className="sm:col-span-2">
                             <Dropdown
                                 id="emp-component-type"
                                 label="Component Type"
@@ -590,52 +554,69 @@ const EditEmployee = ({ employee, contacts = [], isModalOpen, notification, muta
                                 selectedValue={formDataComponent.type}
                                 onChange={(val) => setFormDataComponent({ ...formDataComponent, type: val })}
                             />
+                        </div>
+                        <div className="sm:col-span-2">
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors disabled:opacity-50"
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors disabled:opacity-50 cursor-pointer"
                             >
                                 {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                                {loading ? "Adding..." : "Add"}
+                                {loading ? "Adding..." : "Tambah"}
                             </button>
                         </div>
                     </form>
-                    <div className="mt-2 border rounded-xl border-slate-300 dark:border-slate-700">
-                        <table className="min-w-full divide-y divide-slate-300 dark:divide-slate-700">
-                            <thead>
+
+                    <div className="overflow-hidden border rounded-2xl border-slate-200 dark:border-slate-800">
+                        <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800">
+                            <thead className="bg-slate-50 dark:bg-slate-950/40">
                                 <tr>
-                                    <th className="p-4 text-xs font-medium text-slate-500 dark:text-slate-400 text-left">Component Name</th>
-                                    <th className="p-4 text-xs font-medium text-slate-500 dark:text-slate-400 text-center">Amount</th>
-                                    <th className="p-4 text-xs font-medium text-slate-500 dark:text-slate-400 text-center">Action</th>
+                                    <th className="px-4 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 text-left">Nama Komponen</th>
+                                    <th className="px-4 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 text-right">Nominal</th>
+                                    <th className="px-4 py-3 text-xs font-semibold text-slate-500 dark:text-slate-400 text-center">Aksi</th>
                                 </tr>
                             </thead>
-                            <tbody>
-                                {employee.salary_components?.map((component) => (
-                                    <tr
-                                        key={component.id}
-                                        className="hover:bg-slate-100 dark:hover:bg-slate-800 border-b border-slate-200 dark:border-slate-700"
-                                    >
-                                        <td className="px-4 py-2 text-sm text-slate-700 dark:text-slate-300">{component.name}</td>
-                                        <td className={`px-4 py-2 text-sm ${component.type === "deduction" ? "text-red-500" : "text-green-500"} text-right`}>
-                                            {formatNumber(component.amount)}
-                                        </td>
-                                        <td className="px-4 py-2 text-center">
-                                            <button
-                                                onClick={() => handleDeleteComponent(component.id)}
-                                                className="text-indigo-600 hover:text-indigo-900 dark:text-indigo-400 dark:hover:text-indigo-300"
+                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                                {employee.salary_components?.length > 0 ? (
+                                    employee.salary_components.map((component) => (
+                                        <tr
+                                            key={component.id}
+                                            className="hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                                        >
+                                            <td className="px-4 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200">{component.name}</td>
+                                            <td
+                                                className={`px-4 py-2.5 text-xs font-mono font-semibold text-right ${
+                                                    component.type === "deduction"
+                                                        ? "text-rose-500 dark:text-rose-400"
+                                                        : "text-emerald-600 dark:text-emerald-400"
+                                                }`}
                                             >
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
+                                                {component.type === "deduction" ? "- " : "+ "}Rp {formatNumber(component.amount)}
+                                            </td>
+                                            <td className="px-4 py-2.5 text-center">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteComponent(component.id)}
+                                                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
+                                                    title="Hapus Komponen"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))
+                                ) : (
+                                    <tr>
+                                        <td colSpan={3} className="px-4 py-8 text-center text-xs text-slate-400 italic">
+                                            Belum ada komponen tunjangan atau potongan tetap.
                                         </td>
                                     </tr>
-                                ))}
+                                )}
                             </tbody>
                         </table>
                     </div>
-                </>
+                </div>
             )}
-
-            {activeTab === "warning" && <WarningForm isModalOpen={isModalOpen} notification={notification} employee={employee} mutate={mutate} />}
         </div>
     );
 };
