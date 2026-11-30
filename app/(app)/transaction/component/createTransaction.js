@@ -103,14 +103,15 @@ const CreateTransaction = ({
         try {
             const response = await axios.post("/api/create-transfer", formData);
 
-            // Kirim alert ke Telegram jika fee admin tidak sama dengan standar calculateFee
+            // Kirim alert ke Telegram jika fee admin tidak sesuai standar calculateFee dan selisihnya > Rp 5.000
             const createdJournal = response.data?.journal;
             const submittedTrxType = createdJournal?.trx_type || formData.trx_type;
             const submittedAmount = Number(createdJournal?.amount ?? formData.amount) || 0;
             const submittedFee = Number(createdJournal?.fee_amount ?? formData.fee_amount) || 0;
             const stdFee = Number(calculateFee(submittedAmount)) || 0;
+            const feeDiff = Math.abs(submittedFee - stdFee);
 
-            if (submittedTrxType !== "Bank Fee" && submittedFee !== stdFee) {
+            if (submittedTrxType !== "Bank Fee" && submittedFee !== stdFee && feeDiff > 5000) {
                 const journalId = createdJournal?.id ?? "-";
                 const journalInvoice = createdJournal?.invoice ? ` (${escapeTelegramMarkdown(createdJournal.invoice)})` : "";
                 const rawDesc =
@@ -123,7 +124,7 @@ const CreateTransaction = ({
                     `👤 User: *${escapeTelegramMarkdown(user?.name || "Unknown")}*`,
                     `🆔 ID Jurnal: *#${journalId}*${journalInvoice}`,
                     `💰 Nominal: *${formatRupiah(submittedAmount)}* (${escapeTelegramMarkdown(submittedTrxType)})`,
-                    `🏷️ Fee: *${formatRupiah(submittedFee)}* _(Standar: ${formatRupiah(stdFee)})_`,
+                    `🏷️ Fee: *${formatRupiah(submittedFee)}* _(Standar: ${formatRupiah(stdFee)}, Selisih: ${formatRupiah(feeDiff)})_`,
                     `📝 Keterangan: ${escapeTelegramMarkdown(rawDesc || "-")}`,
                 ].join("\n");
 

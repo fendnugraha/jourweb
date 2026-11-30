@@ -1,7 +1,8 @@
 "use client";
-import { Bell, Check, Info, AlertTriangle, CheckCircle2, X, Loader2, Bike, Wallet2 } from "lucide-react";
+import { ArrowRight, Bell, Check, Info, AlertTriangle, CheckCircle2, X, Loader2, Bike, Wallet2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import useNotifications from "../hooks/useNotifications";
 
 export default function NotificationList() {
@@ -34,13 +35,16 @@ export default function NotificationList() {
         switch (type) {
             case "success":
                 return <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />;
-            case "warning":
             case "delivery_tasks":
                 return <Bike className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />;
             case "receivable_request":
                 return <Wallet2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />;
             case "receivable_request_rejected":
                 return <X className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />;
+            case "fee_mismatch":
+            case "warning":
+                return <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />;
+            case "employee_warnings":
             case "danger":
                 return <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />;
             default:
@@ -74,7 +78,7 @@ export default function NotificationList() {
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: 10, scale: 0.95 }}
                         transition={{ duration: 0.18, ease: "easeInOut" }}
-                        className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden"
+                        className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-24px)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl z-50 overflow-hidden"
                     >
                         {/* Popover Header */}
                         <div className="p-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/30">
@@ -90,6 +94,7 @@ export default function NotificationList() {
                             <div className="flex items-center gap-1">
                                 {unreadCount > 0 && (
                                     <button
+                                        type="button"
                                         onClick={markAllAsRead}
                                         className="p-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5 cursor-pointer"
                                         title="Tandai semua dibaca"
@@ -99,6 +104,7 @@ export default function NotificationList() {
                                     </button>
                                 )}
                                 <button
+                                    type="button"
                                     onClick={() => setIsOpenNotifications(false)}
                                     className="p-1 rounded-lg text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 transition cursor-pointer"
                                 >
@@ -131,10 +137,10 @@ export default function NotificationList() {
                                         >
                                             {getIcon(type)}
 
-                                            <div className="flex-1 space-y-0.5">
+                                            <div className="flex-1 min-w-0 space-y-0.5">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <p
-                                                        className={`text-xs font-semibold ${
+                                                        className={`text-xs font-semibold truncate ${
                                                             isUnread ? "text-slate-900 dark:text-white" : "text-slate-600 dark:text-slate-400"
                                                         }`}
                                                     >
@@ -142,7 +148,7 @@ export default function NotificationList() {
                                                     </p>
                                                     <span className="text-[10px] text-slate-400 font-mono shrink-0">{formatTime(item.created_at)}</span>
                                                 </div>
-                                                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">{message}</p>
+                                                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug line-clamp-2">{message}</p>
                                             </div>
 
                                             {/* Indicator Bulat Unread */}
@@ -156,6 +162,18 @@ export default function NotificationList() {
                                     <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Tidak ada notifikasi</p>
                                 </div>
                             )}
+                        </div>
+
+                        {/* Popover Footer: Lihat Semua Notifikasi */}
+                        <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+                            <Link
+                                href="/notifications"
+                                onClick={() => setIsOpenNotifications(false)}
+                                className="w-full py-2 px-3 rounded-xl bg-white hover:bg-indigo-50 dark:bg-slate-900 dark:hover:bg-indigo-500/15 border border-slate-200/80 dark:border-slate-700/80 text-xs font-semibold text-indigo-600 dark:text-indigo-400 flex items-center justify-center gap-1.5 transition-colors"
+                            >
+                                <span>Lihat Semua Notifikasi</span>
+                                <ArrowRight className="w-3.5 h-3.5" />
+                            </Link>
                         </div>
                     </motion.div>
                 )}

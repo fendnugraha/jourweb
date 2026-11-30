@@ -174,17 +174,14 @@ export default function Calendar({
     const monthEnd = endOfMonth(currentMonth);
     const days = eachDayOfInterval({ start: monthStart, end: monthEnd });
 
-    const updateMonth = (updater) => {
-        setCurrentMonth((prev) => {
-            const next = typeof updater === "function" ? updater(prev) : updater;
-            onMonthChange?.(next);
-            return next;
-        });
+    const changeMonth = (nextDate) => {
+        setCurrentMonth(nextDate);
+        onMonthChange?.(nextDate);
     };
 
-    const nextMonth = () => updateMonth((prev) => addMonths(prev, 1));
-    const prevMonth = () => updateMonth((prev) => subMonths(prev, 1));
-    const goToToday = () => updateMonth(new Date());
+    const nextMonth = () => changeMonth(addMonths(currentMonth, 1));
+    const prevMonth = () => changeMonth(subMonths(currentMonth, 1));
+    const goToToday = () => changeMonth(new Date());
 
     // Hari Senin sebagai awal minggu (0=Senin, 6=Minggu)
     const startOffset = (getDay(monthStart) + 6) % 7;
