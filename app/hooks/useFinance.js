@@ -20,13 +20,14 @@ export function useFinances({ contact, financeType, start, end } = {}) {
         {
             revalidateOnFocus: true,
             dedupingInterval: 60000,
-            fallbackData: { finance: [], financeGroupByContactId: [] },
+            fallbackData: { finance: [], financeGroupByContactId: [], summaryByType: {} },
         },
     );
 
     return {
         finances: data?.finance ?? [],
         financeGroup: data?.financeGroupByContactId ?? [],
+        summaryByType: data?.summaryByType ?? {},
         rawFinanceData: data,
         loading: isLoading,
         isValidating,
