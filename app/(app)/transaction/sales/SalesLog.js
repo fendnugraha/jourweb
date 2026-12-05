@@ -19,6 +19,7 @@ const CATEGORIES = [
 const SalesLog = ({ txByWarehouse, mutate, mutateProducts, mutateJournal, notification }) => {
     const { user } = useAuth();
     const { today } = DateTimeNow();
+    const todayDateOnly = String(today || "").slice(0, 10);
     const [searchTerm, setSearchTerm] = useState("");
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [txToDelete, setTxToDelete] = useState(null);
@@ -27,7 +28,20 @@ const SalesLog = ({ txByWarehouse, mutate, mutateProducts, mutateJournal, notifi
     const canDeleteTx = (tx) => {
         if (user?.role === "Super Admin") return true;
         if (!tx?.date_issued) return true;
-        return String(tx.date_issued).slice(0, 10) === today;
+        const raw = String(tx.date_issued).trim();
+        if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(raw)) {
+            const parsed = new Date(raw);
+            if (!isNaN(parsed.getTime())) {
+                const wibDate = new Intl.DateTimeFormat("en-CA", {
+                    timeZone: "Asia/Jakarta",
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                }).format(parsed);
+                return wibDate === todayDateOnly;
+            }
+        }
+        return raw.slice(0, 10) === todayDateOnly;
     };
 
     const filteredTransactions = useMemo(() => {
