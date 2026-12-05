@@ -33,7 +33,7 @@ const SalesTable = ({ warehouseId, notification, mutateJournal }) => {
         startDate: dateFilter.startDate,
         endDate: dateFilter.endDate,
     });
-    const { products, loading: loadingProducts, error: errorProducts } = useProducts();
+    const { products, loading: loadingProducts, error: errorProducts, mutate: mutateProducts } = useProducts();
 
     const categoryOptions = [
         { value: "all", label: "All Categories" },
@@ -63,11 +63,11 @@ const SalesTable = ({ warehouseId, notification, mutateJournal }) => {
                 cart,
                 transaction_type: "Sales",
             });
-            notification("POS Sale finalized & Stock decremented!");
-            mutate();
-            mutateJournal();
+            notification(response.data?.message || "POS Sale finalized & Stock decremented!");
+            await Promise.all([mutate(), mutateProducts(), mutateJournal?.()]);
         } catch (e) {
             console.error("Failed to sync POS checkout via API:", e);
+            notification(e.response?.data?.message || "Gagal menyimpan transaksi POS.");
         }
     };
 
@@ -88,7 +88,15 @@ const SalesTable = ({ warehouseId, notification, mutateJournal }) => {
             <SubTabSwitcher subMenuTabs={tabs} activeSubTab={activeSubTab} setActiveSubTab={setActiveSubTab} />
 
             {activeSubTab === "pos" && <PointOfSale stockItems={products} onPOSCheckout={handlePOSCheckout} />}
-            {activeSubTab === "ledger" && <SalesLog txByWarehouse={txByWarehouse} mutate={mutate} mutateJournal={mutateJournal} notification={notification} />}
+            {activeSubTab === "ledger" && (
+                <SalesLog
+                    txByWarehouse={txByWarehouse}
+                    mutate={mutate}
+                    mutateProducts={mutateProducts}
+                    mutateJournal={mutateJournal}
+                    notification={notification}
+                />
+            )}
             {activeSubTab === "summary" && (
                 <SalesSummary
                     txByWarehouse={txByWarehouse}

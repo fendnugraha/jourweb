@@ -581,7 +581,15 @@ const TransactionContent = () => {
                             transition={{ duration: 0.15 }}
                             className="space-y-6"
                         >
-                            <SalesTable warehouseId={selectedWarehouseId} notification={setNotification} mutateJournal={mutate} />
+                            <SalesTable
+                                warehouseId={selectedWarehouseId}
+                                notification={setNotification}
+                                mutateJournal={() => {
+                                    mutate();
+                                    mutateBalance();
+                                    mutateDashboard();
+                                }}
+                            />
                         </motion.div>
                     )}
 

@@ -204,11 +204,11 @@ export default function Calendar({
 
     return (
         <div
-            className={`w-full ${maxWidth} ${className} bg-white dark:bg-slate-900/95 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-6 shadow-xs dark:shadow-xl dark:shadow-black/20 space-y-4`}
+            className={`w-full ${maxWidth} ${className} bg-white dark:bg-slate-900/95 rounded-2xl sm:rounded-3xl border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-6 shadow-xs dark:shadow-xl dark:shadow-black/20 space-y-3.5 sm:space-y-4`}
         >
             {/* ── HEADER CONTROLS ── */}
             {withHeader && (
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
+                <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2.5 sm:gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
                     {/* Month Title & Nav */}
                     <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto justify-between sm:justify-start">
                         <div className="flex items-center gap-1.5 sm:gap-2">
@@ -231,7 +231,7 @@ export default function Calendar({
                         </div>
 
                         {/* Month & Year Title */}
-                        <div className="flex items-baseline gap-2">
+                        <div className="flex items-baseline gap-1.5 sm:gap-2">
                             <h2 className="text-base sm:text-lg font-bold text-slate-800 dark:text-slate-100 capitalize tracking-tight">
                                 {format(currentMonth, "MMMM", { locale: id })}
                             </h2>
@@ -241,7 +241,7 @@ export default function Calendar({
                         </div>
 
                         {/* Tombol Hari Ini */}
-                        {!isCurrentActiveMonth && (
+                        {!isCurrentActiveMonth ? (
                             <button
                                 type="button"
                                 onClick={goToToday}
@@ -249,15 +249,17 @@ export default function Calendar({
                             >
                                 Hari Ini
                             </button>
+                        ) : (
+                            <span className="w-8 sm:hidden" aria-hidden="true" />
                         )}
                     </div>
 
-                    {/* View Switcher (Kalender / List Agenda) */}
-                    <div className="flex items-center self-end sm:self-auto p-1 bg-slate-100 dark:bg-slate-950/70 rounded-2xl border border-slate-200/60 dark:border-slate-800">
+                    {/* View Switcher (Kalender / List Agenda) — Full-width 2 kolom di HP agar ramah jempol */}
+                    <div className="grid grid-cols-2 sm:flex items-center w-full sm:w-auto p-1 bg-slate-100 dark:bg-slate-950/70 rounded-2xl border border-slate-200/60 dark:border-slate-800">
                         <button
                             type="button"
                             onClick={() => setViewMode("grid")}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                            className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                                 viewMode === "grid"
                                     ? "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 shadow-xs dark:border dark:border-slate-700/70"
                                     : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
@@ -268,7 +270,7 @@ export default function Calendar({
                         <button
                             type="button"
                             onClick={() => setViewMode("list")}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                            className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                                 viewMode === "list"
                                     ? "bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 shadow-xs dark:border dark:border-slate-700/70"
                                     : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
@@ -484,7 +486,7 @@ export default function Calendar({
                                         </div>
 
                                         {/* Event badges */}
-                                        <div className="flex flex-wrap gap-1.5">
+                                        <div className="flex flex-wrap gap-1.5 min-w-0">
                                             {items.map((it, i) => {
                                                 const cfg = getItemConfig(it);
                                                 const IconComp = cfg?.icon || CalendarDays;
@@ -492,19 +494,28 @@ export default function Calendar({
                                                     it.type === "company_event"
                                                         ? it.title || it.name || cfg?.label
                                                         : it.employee_name || it.title || it.name || cfg?.label || it.type;
+                                                const branchLabel =
+                                                    it.type !== "company_event" ? it.warehouse_short || it.warehouse_name : null;
                                                 const isDeleting = deletingId !== null && deletingId === it.id;
 
                                                 return (
                                                     <span
                                                         key={it.id ?? i}
-                                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border ${
+                                                        className={`inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold border ${
                                                             cfg?.listBadge ||
                                                             "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-700/50 dark:text-slate-200 dark:border-slate-600/60"
                                                         }`}
                                                     >
                                                         <IconComp size={12} className="shrink-0" />
                                                         <span>{name}</span>
-                                                        {it.status && <span className="text-[10px] opacity-75 capitalize">• {it.status}</span>}
+                                                        {branchLabel && (
+                                                            <span className="px-1.5 py-0.2 rounded bg-white/80 dark:bg-slate-900/70 text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                                                                {branchLabel}
+                                                            </span>
+                                                        )}
+                                                        {it.status && !branchLabel && (
+                                                            <span className="text-[10px] opacity-75 capitalize">• {it.status}</span>
+                                                        )}
                                                         {canDelete && it.id && (
                                                             <button
                                                                 type="button"
@@ -527,7 +538,7 @@ export default function Calendar({
 
                                     <button
                                         type="button"
-                                        className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 self-end sm:self-center hover:underline cursor-pointer"
+                                        className="hidden sm:inline-block text-xs font-semibold text-emerald-600 dark:text-emerald-400 self-center hover:underline cursor-pointer shrink-0"
                                     >
                                         Lihat Detail →
                                     </button>

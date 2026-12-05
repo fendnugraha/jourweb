@@ -1,8 +1,9 @@
 "use client";
 import ConfirmDialog from "@/app/components/ConfirmDialog";
+import { useAuth } from "@/app/utils/auth";
 import axios from "@/app/utils/axios";
-import { formatDateTime, formatNumber, formatRupiah } from "@/app/utils/format";
-import { AlertCircle, Calendar, Package2, Search, Tag, Trash2, TrendingUp, ShoppingBag, BarChart3, X } from "lucide-react";
+import { DateTimeNow, formatDateTime, formatNumber, formatRupiah } from "@/app/utils/format";
+import { AlertCircle, Calendar, Loader2, Package2, Search, Tag, Trash2, TrendingUp, ShoppingBag, BarChart3, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -15,35 +16,61 @@ const CATEGORIES = [
     { value: "Charger", label: "Charger" },
 ];
 
-const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
+const SalesLog = ({ txByWarehouse, mutate, mutateProducts, mutateJournal, notification }) => {
+    const { user } = useAuth();
+    const { today } = DateTimeNow();
     const [searchTerm, setSearchTerm] = useState("");
     const [categoryFilter, setCategoryFilter] = useState("all");
     const [txToDelete, setTxToDelete] = useState(null);
+    const [deletingId, setDeletingId] = useState(null);
+
+    const canDeleteTx = (tx) => {
+        if (user?.role === "Super Admin") return true;
+        if (!tx?.date_issued) return true;
+        return String(tx.date_issued).slice(0, 10) === today;
+    };
 
     const filteredTransactions = useMemo(() => {
         return (
-            txByWarehouse.list?.filter((tx) => {
+            txByWarehouse?.list?.filter((tx) => {
                 const matchesSearch = tx.product?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ?? false;
                 const matchesCategory = categoryFilter === "all" || tx.product?.category === categoryFilter;
                 return matchesSearch && matchesCategory;
             }) ?? []
         );
-    }, [txByWarehouse.list, searchTerm, categoryFilter]);
+    }, [txByWarehouse?.list, searchTerm, categoryFilter]);
+
+    const selectedTxForDelete = useMemo(
+        () => filteredTransactions.find((t) => t.id === txToDelete) || txByWarehouse?.list?.find((t) => t.id === txToDelete) || null,
+        [filteredTransactions, txByWarehouse?.list, txToDelete],
+    );
 
     // ─── Summary stats ────────────────────────────────────────────────────────
-    const totalRevenue = useMemo(() => filteredTransactions.reduce((s, tx) => s + tx.price * Math.abs(tx.quantity), 0), [filteredTransactions]);
-    const totalCost = useMemo(() => filteredTransactions.reduce((s, tx) => s + tx.cost * Math.abs(tx.quantity), 0), [filteredTransactions]);
+    const totalRevenue = useMemo(
+        () => filteredTransactions.reduce((s, tx) => s + Number(tx.price || 0) * Math.abs(Number(tx.quantity) || 0), 0),
+        [filteredTransactions],
+    );
+    const totalCost = useMemo(
+        () => filteredTransactions.reduce((s, tx) => s + Number(tx.cost || 0) * Math.abs(Number(tx.quantity) || 0), 0),
+        [filteredTransactions],
+    );
     const totalProfit = totalRevenue - totalCost;
-    const totalQty = useMemo(() => filteredTransactions.reduce((s, tx) => s + Math.abs(tx.quantity), 0), [filteredTransactions]);
+    const totalQty = useMemo(
+        () => filteredTransactions.reduce((s, tx) => s + Math.abs(Number(tx.quantity) || 0), 0),
+        [filteredTransactions],
+    );
 
     const handleDeleteTrx = async (id) => {
+        if (!id || deletingId) return;
+        setDeletingId(id);
         try {
             const response = await axios.delete(`/api/transactions/${id}`);
-            notification(response.data.message);
-            mutate();
-            mutateJournal();
+            notification(response.data?.message || "Transaksi penjualan berhasil dihapus.");
+            await Promise.all([mutate?.(), mutateProducts?.(), mutateJournal?.()]);
         } catch (error) {
-            notification(error.response?.data?.message || "Something went wrong.");
+            notification(error.response?.data?.message || "Gagal menghapus transaksi penjualan.");
+        } finally {
+            setDeletingId(null);
         }
     };
 
@@ -202,8 +229,15 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
                                 </motion.div>
                             ) : (
                                 filteredTransactions.map((tx, i) => {
-                                    const profit = tx.price - tx.cost;
+                                    const qty = Math.abs(Number(tx.quantity) || 0);
+                                    const unitPrice = Number(tx.price || 0);
+                                    const unitCost = Number(tx.cost || 0);
+                                    const rowRevenue = unitPrice * qty;
+                                    const rowCost = unitCost * qty;
+                                    const profit = rowRevenue - rowCost;
                                     const profitPositive = profit >= 0;
+                                    const isDeleting = deletingId === tx.id;
+                                    const deletable = canDeleteTx(tx);
 
                                     return (
                                         <motion.div
@@ -235,12 +269,22 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
 
                                                 {/* Tombol Hapus (Langsung Terlihat di Mobile Tanpa Hover) */}
                                                 <motion.button
-                                                    whileTap={{ scale: 0.9 }}
+                                                    whileTap={{ scale: deletable && !deletingId ? 0.9 : 1 }}
                                                     type="button"
+                                                    disabled={!deletable || Boolean(deletingId)}
+                                                    title={
+                                                        !deletable
+                                                            ? "Transaksi tanggal sebelumnya hanya dapat dihapus oleh Super Admin"
+                                                            : "Hapus penjualan"
+                                                    }
                                                     onClick={() => setTxToDelete(tx.id)}
-                                                    className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/30 transition-all"
+                                                    className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/30 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                                                 >
-                                                    <Trash2 size={15} strokeWidth={2} />
+                                                    {isDeleting ? (
+                                                        <Loader2 size={15} className="animate-spin text-rose-500" />
+                                                    ) : (
+                                                        <Trash2 size={15} strokeWidth={2} />
+                                                    )}
                                                 </motion.button>
                                             </div>
 
@@ -248,23 +292,33 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
                                             <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50/80 p-2.5 dark:bg-slate-950/40">
                                                 {/* Qty & Harga Jual */}
                                                 <div>
-                                                    <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block">Qty / Harga Jual</span>
-                                                    <div className="mt-0.5 flex items-baseline gap-1">
+                                                    <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block">Qty / Total Jual</span>
+                                                    <div className="mt-0.5 flex items-baseline gap-1 flex-wrap">
                                                         <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
-                                                            {Math.abs(tx.quantity)}x
+                                                            {qty}x
                                                         </span>
                                                         <span className="text-[11px] font-mono text-slate-600 dark:text-slate-400">
-                                                            ({formatNumber(tx.price)})
+                                                            ({formatNumber(rowRevenue)})
                                                         </span>
                                                     </div>
+                                                    {qty > 1 && (
+                                                        <span className="block text-[10px] font-mono text-slate-400">
+                                                            @ {formatNumber(unitPrice)}
+                                                        </span>
+                                                    )}
                                                 </div>
 
                                                 {/* Modal */}
                                                 <div>
-                                                    <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block">Modal</span>
+                                                    <span className="text-[10px] font-medium text-slate-400 dark:text-slate-500 block">Total Modal</span>
                                                     <span className="mt-0.5 block font-mono text-xs text-slate-600 dark:text-slate-400">
-                                                        {formatNumber(tx.cost)}
+                                                        {formatNumber(rowCost)}
                                                     </span>
+                                                    {qty > 1 && (
+                                                        <span className="block text-[10px] font-mono text-slate-400">
+                                                            @ {formatNumber(unitCost)}
+                                                        </span>
+                                                    )}
                                                 </div>
 
                                                 {/* Profit (Full Width / Highlighted) */}
@@ -363,8 +417,15 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
                                             </motion.tr>
                                         ) : (
                                             filteredTransactions.map((tx, i) => {
-                                                const profit = tx.price - tx.cost;
+                                                const qty = Math.abs(Number(tx.quantity) || 0);
+                                                const unitPrice = Number(tx.price || 0);
+                                                const unitCost = Number(tx.cost || 0);
+                                                const rowRevenue = unitPrice * qty;
+                                                const rowCost = unitCost * qty;
+                                                const profit = rowRevenue - rowCost;
                                                 const profitPositive = profit >= 0;
+                                                const isDeleting = deletingId === tx.id;
+                                                const deletable = canDeleteTx(tx);
                                                 return (
                                                     <motion.tr
                                                         key={tx.id}
@@ -397,22 +458,32 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
                                                         {/* Qty */}
                                                         <td className="px-5 py-3.5 text-center">
                                                             <span className="text-xs font-bold text-slate-700 dark:text-slate-300 font-mono">
-                                                                {Math.abs(tx.quantity)}
+                                                                {qty}
                                                             </span>
                                                         </td>
 
                                                         {/* Price */}
                                                         <td className="px-5 py-3.5 text-right">
-                                                            <span className="text-xs font-mono text-slate-700 dark:text-slate-300">
-                                                                {formatNumber(tx.price)}
+                                                            <span className="text-xs font-mono text-slate-700 dark:text-slate-300 block">
+                                                                {formatNumber(rowRevenue)}
                                                             </span>
+                                                            {qty > 1 && (
+                                                                <span className="text-[10px] font-mono text-slate-400 block">
+                                                                    @ {formatNumber(unitPrice)}
+                                                                </span>
+                                                            )}
                                                         </td>
 
                                                         {/* Cost */}
                                                         <td className="px-5 py-3.5 text-right">
-                                                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                                                                {formatNumber(tx.cost)}
+                                                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 block">
+                                                                {formatNumber(rowCost)}
                                                             </span>
+                                                            {qty > 1 && (
+                                                                <span className="text-[10px] font-mono text-slate-400 block">
+                                                                    @ {formatNumber(unitCost)}
+                                                                </span>
+                                                            )}
                                                         </td>
 
                                                         {/* Profit */}
@@ -428,13 +499,25 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
                                                         {/* Delete */}
                                                         <td className="px-5 py-3.5 text-center">
                                                             <motion.button
-                                                                whileHover={{ scale: 1.1 }}
-                                                                whileTap={{ scale: 0.9 }}
+                                                                whileHover={{ scale: deletable && !deletingId ? 1.1 : 1 }}
+                                                                whileTap={{ scale: deletable && !deletingId ? 0.9 : 1 }}
                                                                 type="button"
+                                                                disabled={!deletable || Boolean(deletingId)}
+                                                                title={
+                                                                    !deletable
+                                                                        ? "Transaksi tanggal sebelumnya hanya dapat dihapus oleh Super Admin"
+                                                                        : "Hapus penjualan"
+                                                                }
                                                                 onClick={() => setTxToDelete(tx.id)}
-                                                                className="p-1.5 rounded-lg text-slate-300 dark:text-slate-700 hover:text-rose-500 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/30 transition-all opacity-0 group-hover:opacity-100"
+                                                                className={`p-1.5 rounded-lg text-slate-300 dark:text-slate-700 hover:text-rose-500 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-950/30 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+                                                                    isDeleting ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                                                                }`}
                                                             >
-                                                                <Trash2 size={14} strokeWidth={2} />
+                                                                {isDeleting ? (
+                                                                    <Loader2 size={14} className="animate-spin text-rose-500" />
+                                                                ) : (
+                                                                    <Trash2 size={14} strokeWidth={2} />
+                                                                )}
                                                             </motion.button>
                                                         </td>
                                                     </motion.tr>
@@ -471,11 +554,14 @@ const SalesLog = ({ txByWarehouse, mutate, mutateJournal, notification }) => {
                 onConfirm={() => {
                     if (txToDelete) {
                         handleDeleteTrx(txToDelete);
-                        setTxToDelete(null);
                     }
                 }}
-                title="Hapus Transaksi"
-                description="Apakah Anda yakin ingin menghapus transaksi ini? Tindakan ini tidak dapat dibatalkan."
+                title="Hapus Transaksi Penjualan"
+                description={
+                    selectedTxForDelete
+                        ? `Apakah Anda yakin ingin menghapus penjualan "${selectedTxForDelete.product?.name ?? "Produk"}" (${Math.abs(Number(selectedTxForDelete.quantity) || 0)} pcs)? Jurnal terkait akan ikut dihapus dan stok dikembalikan.`
+                        : "Apakah Anda yakin ingin menghapus transaksi penjualan ini? Jurnal terkait akan ikut dihapus dan stok dikembalikan."
+                }
             />
         </div>
     );
