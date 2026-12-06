@@ -201,13 +201,22 @@ export default function MyProfile() {
         };
     }, [scheduleMap, today]);
 
-    const [userName, setUserName] = useState(user?.name || "");
-    const [contactName, setContactName] = useState(contact?.name || "");
-    const [contactEmail, setContactEmail] = useState(user?.email || "");
-    const [contactPhone, setContactPhone] = useState(contact?.phone || "");
-    const [contactAddress, setContactAddress] = useState(contact?.address || "");
-    const [telegramChatId, setTelegramChatId] = useState(contact?.telegram_chat_id || "");
+    const [profileDraft, setProfileDraft] = useState({});
     const [notification, setNotification] = useState(null);
+
+    const userName = profileDraft.userName ?? user?.name ?? "";
+    const contactName = profileDraft.contactName ?? contact?.name ?? "";
+    const contactEmail = profileDraft.contactEmail ?? user?.email ?? "";
+    const contactPhone = profileDraft.contactPhone ?? contact?.phone ?? "";
+    const contactAddress = profileDraft.contactAddress ?? contact?.address ?? "";
+    const telegramChatId = profileDraft.telegramChatId ?? contact?.telegram_chat_id ?? "";
+
+    const setUserName = (val) => setProfileDraft((prev) => ({ ...prev, userName: val }));
+    const setContactName = (val) => setProfileDraft((prev) => ({ ...prev, contactName: val }));
+    const setContactEmail = (val) => setProfileDraft((prev) => ({ ...prev, contactEmail: val }));
+    const setContactPhone = (val) => setProfileDraft((prev) => ({ ...prev, contactPhone: val }));
+    const setContactAddress = (val) => setProfileDraft((prev) => ({ ...prev, contactAddress: val }));
+    const setTelegramChatId = (val) => setProfileDraft((prev) => ({ ...prev, telegramChatId: val }));
 
     const STATUS_CONFIG = {
         Late: {
@@ -255,7 +264,7 @@ export default function MyProfile() {
 
     const handlePhotoChange = async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
+        if (!file || !user?.contact?.id) return;
 
         const compressionOptions = {
             maxSizeMB: 1,
@@ -268,27 +277,24 @@ export default function MyProfile() {
             setUploading(true);
 
             const compressedFile = await imageCompression(file, compressionOptions);
+            const cleanBaseName = (file.name || "profile").replace(/\.[^/.]+$/, "");
+            const uploadFileName = `${cleanBaseName}.jpg`;
 
             const formData = new FormData();
-            formData.append("photo", compressedFile, compressedFile.name);
-            formData.append("name", userName);
-            formData.append("phone", contactPhone);
-            formData.append("telegram_chat_id", telegramChatId);
-            formData.append("address", contactAddress);
-
-            // Method Spoofing untuk Laravel Multipart Request
+            formData.append("photo", compressedFile, uploadFileName);
+            formData.append("photo_only", "1");
             formData.append("_method", "PUT");
 
-            // Kirim via POST
-            await axios.post(`/api/contacts/${user?.contact?.id}`, formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-            });
+            await axios.post(`/api/contacts/${user.contact.id}`, formData);
 
-            if (typeof mutate === "function") mutate();
+            if (typeof mutate === "function") await mutate();
             setNotification("Foto profil berhasil diperbarui!");
         } catch (error) {
             console.error("Gagal mengompres/mengunggah foto:", error);
-            setNotification(error.response?.data?.message || "Gagal memperbarui foto profil.");
+            const validationErr = error.response?.data?.errors
+                ? Object.values(error.response.data.errors)?.[0]?.[0]
+                : null;
+            setNotification(validationErr || error.response?.data?.message || "Gagal memperbarui foto profil.");
         } finally {
             setUploading(false);
             if (fileInputRef.current) fileInputRef.current.value = "";
@@ -299,29 +305,32 @@ export default function MyProfile() {
     const [updatingContact, setUpdatingContact] = useState(false);
 
     const handleUpdateContact = async () => {
+        if (!user?.contact?.id) return;
         try {
             setUpdatingContact(true);
 
             const formData = new FormData();
-            formData.append("name", contactName);
-            formData.append("uname", userName);
-            formData.append("email", contactEmail);
-            formData.append("phone", contactPhone);
-            formData.append("telegram_chat_id", telegramChatId);
-            formData.append("address", contactAddress);
+            formData.append("name", contactName || contact?.name || user?.name || "");
+            formData.append("uname", userName || user?.name || "");
+            formData.append("email", contactEmail || user?.email || "");
+            formData.append("phone", contactPhone ?? "");
+            formData.append("telegram_chat_id", telegramChatId ?? "");
+            formData.append("address", contactAddress ?? "");
 
             // Method spoofing agar Laravel membaca FormData
             formData.append("_method", "PUT");
 
-            await axios.post(`/api/contacts/${user?.contact?.id}`, formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-            });
+            await axios.post(`/api/contacts/${user.contact.id}`, formData);
 
+            if (typeof mutate === "function") await mutate();
+            setProfileDraft({});
             setNotification("Informasi pribadi berhasil diperbarui!");
-            if (typeof mutate === "function") mutate();
         } catch (error) {
             console.error("Gagal mengupdate informasi kontak:", error);
-            setNotification(error.response?.data?.message || "Gagal memperbarui profil.");
+            const validationErr = error.response?.data?.errors
+                ? Object.values(error.response.data.errors)?.[0]?.[0]
+                : null;
+            setNotification(validationErr || error.response?.data?.message || "Gagal memperbarui profil.");
         } finally {
             setUpdatingContact(false);
         }
