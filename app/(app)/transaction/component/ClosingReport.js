@@ -144,6 +144,7 @@ export default function ClosingReport({
                 name: "Acc",
                 value: formatNumber(dailyDashboard?.data?.totalAccessories?.total),
             },
+            { name: "Biaya Ops", value: formatNumber(dailyDashboard?.data?.totalExpense ?? 0) },
             { name: "Laba", value: formatNumber(dailyDashboard?.data?.profit) },
         ];
 
@@ -269,7 +270,7 @@ export default function ClosingReport({
                 notification(
                     allTelegramOk
                         ? "Shift berhasil ditutup & Laporan Telegram dikirim!"
-                        : "Shift berhasil ditutup, namun sebagian laporan Telegram gagal terkirim."
+                        : "Shift berhasil ditutup, namun sebagian laporan Telegram gagal terkirim.",
                 );
             }
             alert("Shift berhasil ditutup!");
@@ -308,6 +309,7 @@ export default function ClosingReport({
     const koreksiTelegram = extractValue(/Koreksi:\s*([^\n]+)/, rawText);
     const accTelegram = extractValue(/Acc:\s*([^\n]+)/, rawText);
     const labaTelegram = extractValue(/Laba:\s*([^\n]+)/, rawText);
+    const biayaOpsTelegram = extractValue(/Biaya Ops:\s*([^\n]+)/, rawText);
 
     const totalSetoranTelegram = extractValue(/Total Setoran:\s*([^\n]+)/, rawText);
 
@@ -321,6 +323,7 @@ export default function ClosingReport({
             { name: "Koreksi", value: koreksiTelegram },
             { name: "Acc", value: accTelegram },
             { name: "Laba", value: labaTelegram },
+            { name: "Biaya Ops", value: biayaOpsTelegram },
         ];
 
         const lines = dailyReportData.map(({ name, value }) => `${name}: ${value}`);
