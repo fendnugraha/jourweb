@@ -10,6 +10,7 @@ import {
     Coins,
     DollarSign,
     Edit2,
+    FileSpreadsheet,
     Layers,
     Loader2,
     Minus,
@@ -23,6 +24,7 @@ import {
 import { useState } from "react";
 import CreateProduct from "./CreateProduct";
 import EditProduct from "./EditProduct";
+import StockOpnameImportModal from "./StockOpnameImportModal";
 import Dropdown from "@/app/components/Dropdown";
 
 function QuickStockModalContent({ product, isModalOpen, notification, mutate }) {
@@ -235,6 +237,7 @@ const ProductTable = () => {
     const [searchTerm, setSearchTerm] = useState("");
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
+    const [isOpnameModalOpen, setIsOpnameModalOpen] = useState(false);
     const [modalName, setModalName] = useState("create"); // "create" | "edit" | "stock"
     const [modalTitle, setModalTitle] = useState("");
 
@@ -306,7 +309,7 @@ const ProductTable = () => {
                 </div>
 
                 {/* Action Button */}
-                <div className="flex items-center gap-3 self-start sm:self-center">
+                <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-center w-full sm:w-auto">
                     <div className="flex items-center gap-2 bg-indigo-50/80 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 px-3.5 py-2 rounded-xl border border-indigo-100 dark:border-indigo-900/50 text-xs font-bold shrink-0">
                         <Box className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                         <span>{filteredProducts?.length || 0}</span>
@@ -314,14 +317,22 @@ const ProductTable = () => {
                     </div>
                     <button
                         type="button"
+                        onClick={() => setIsOpnameModalOpen(true)}
+                        className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors cursor-pointer"
+                    >
+                        <FileSpreadsheet className="h-4 w-4 shrink-0" />
+                        <span>Import Opname</span>
+                    </button>
+                    <button
+                        type="button"
                         onClick={() => {
                             setModalTitle("Tambah Produk Baru");
                             setModalName("create");
                             setIsModalOpen(true);
                         }}
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors cursor-pointer"
+                        className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-indigo-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors cursor-pointer"
                     >
-                        <Plus className="h-4 w-4" />
+                        <Plus className="h-4 w-4 shrink-0" />
                         <span>New Product</span>
                     </button>
                 </div>
@@ -529,6 +540,13 @@ const ProductTable = () => {
                     />
                 )}
             </Modal>
+            <StockOpnameImportModal
+                isOpen={isOpnameModalOpen}
+                onClose={() => setIsOpnameModalOpen(false)}
+                products={products}
+                notification={setNotification}
+                mutate={mutate}
+            />
         </>
     );
 };
