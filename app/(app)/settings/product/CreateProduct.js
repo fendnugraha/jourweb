@@ -1,88 +1,117 @@
+"use client";
 import Dropdown from "@/app/components/Dropdown";
 import axios from "@/app/utils/axios";
 import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
 const CreateProduct = ({ isModalOpen, notification, mutate, categoryProducts }) => {
-    const [errors, setErrors] = useState([]);
+    const [errors, setErrors] = useState({});
     const [loading, setLoading] = useState(false);
     const [newProduct, setNewProduct] = useState({
         name: "",
         category: "",
-        price: 0,
-        cost: 0,
+        price: "",
+        cost: "",
+        stock: "0",
     });
 
     const handleCreateProduct = async (e) => {
         e.preventDefault();
+        setErrors({});
+        setLoading(true);
         try {
-            const response = await axios.post("/api/products", newProduct);
-            notification("success", response.data.message);
-            if (response.status === 201) {
-                // Reset form fields and close modal on success
-                setNewProduct({
-                    name: "",
-                    category: "",
-                    price: 0,
-                    cost: 0,
-                });
-            }
+            const payload = {
+                name: newProduct.name,
+                category: newProduct.category,
+                price: Number(newProduct.price || 0),
+                cost: Number(newProduct.cost || 0),
+                stock: parseInt(newProduct.stock || "0", 10) || 0,
+            };
+            const response = await axios.post("/api/products", payload);
+            notification(response.data?.message || "Produk baru berhasil ditambahkan.");
+            setNewProduct({
+                name: "",
+                category: "",
+                price: "",
+                cost: "",
+                stock: "0",
+            });
+            await mutate?.();
             isModalOpen(false);
-            // console.log('Form reset:', newAccount, response.status)
-            mutate();
         } catch (error) {
-            setErrors(error.response?.data?.errors || ["Something went wrong."]);
-            notification("error", error.response?.data?.message);
+            const apiErrors = error.response?.data?.errors || {};
+            setErrors(apiErrors);
+            const firstErr = Object.values(apiErrors)?.[0]?.[0];
+            notification(firstErr || error.response?.data?.message || "Gagal menyimpan produk.");
         } finally {
             setLoading(false);
         }
     };
+
     return (
         <form onSubmit={handleCreateProduct} className="space-y-4">
             {/* 1. Product Name Input */}
             <div className="space-y-1">
                 <label htmlFor="prod-name" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Product Name
+                    Nama Produk
                 </label>
                 <input
                     id="prod-name"
                     type="text"
                     required
                     autoComplete="off"
-                    placeholder="Enter product name..."
-                    value={newProduct.name || ""}
+                    placeholder="Contoh: Kabel Data Type-C Fast Charging..."
+                    value={newProduct.name}
                     onChange={(e) => setNewProduct({ ...newProduct, name: e.target.value })}
                     className={`w-full rounded-xl border ${
                         errors.name ? "border-red-500" : "border-slate-300 dark:border-slate-700"
                     } bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors`}
                 />
-                {errors.name && <p className="text-xs text-red-500 mt-1">{errors.name}</p>}
+                {errors.name && <p className="text-xs text-red-500 mt-1">{Array.isArray(errors.name) ? errors.name[0] : errors.name}</p>}
             </div>
 
-            {/* 2. Category Dropdown */}
-            <div className="space-y-1">
-                <label htmlFor="prod-category" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Category
-                </label>
-                <Dropdown
-                    id="prod-category"
-                    label="Select category"
-                    options={[
-                        { value: "", label: "Select category" },
-                        ...(categoryProducts?.map((cat) => ({
-                            value: cat.name,
-                            label: cat.name,
-                        })) || []),
-                    ]}
-                    selectedValue={newProduct.category}
-                    onChange={(val) => setNewProduct({ ...newProduct, category: val })}
-                />
-                {errors.category && <p className="text-xs text-red-500 mt-1">{errors.category}</p>}
+            {/* 2. Category & Initial Stock */}
+            <div className="grid sm:grid-cols-3 gap-3">
+                <div className="space-y-1 sm:col-span-2">
+                    <label htmlFor="prod-category" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        Kategori
+                    </label>
+                    <Dropdown
+                        id="prod-category"
+                        label="Pilih kategori"
+                        options={[
+                            { value: "", label: "Pilih kategori" },
+                            ...(categoryProducts?.map((cat) => ({
+                                value: cat.name,
+                                label: cat.name,
+                            })) || []),
+                        ]}
+                        selectedValue={newProduct.category}
+                        onChange={(val) => setNewProduct({ ...newProduct, category: val })}
+                    />
+                    {errors.category && (
+                        <p className="text-xs text-red-500 mt-1">{Array.isArray(errors.category) ? errors.category[0] : errors.category}</p>
+                    )}
+                </div>
+
+                <div className="space-y-1">
+                    <label htmlFor="prod-stock" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                        Stok Awal (pcs)
+                    </label>
+                    <input
+                        id="prod-stock"
+                        type="number"
+                        min="0"
+                        placeholder="0"
+                        value={newProduct.stock}
+                        onChange={(e) => setNewProduct({ ...newProduct, stock: e.target.value })}
+                        className="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors font-mono font-bold"
+                    />
+                </div>
             </div>
 
             {/* 3. Grid Row: Price & Cost */}
             <div className="grid sm:grid-cols-2 gap-3">
-                {/* Price Input */}
                 <div className="space-y-1">
                     <label htmlFor="prod-price" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                         Price (Harga Jual)
@@ -90,17 +119,18 @@ const CreateProduct = ({ isModalOpen, notification, mutate, categoryProducts }) 
                     <input
                         id="prod-price"
                         type="number"
+                        min="0"
+                        required
                         placeholder="0"
-                        value={newProduct.price || ""}
+                        value={newProduct.price}
                         onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })}
                         className={`w-full rounded-xl border ${
                             errors.price ? "border-red-500" : "border-slate-300 dark:border-slate-700"
                         } bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors font-mono`}
                     />
-                    {errors.price && <p className="text-xs text-red-500 mt-1">{errors.price}</p>}
+                    {errors.price && <p className="text-xs text-red-500 mt-1">{Array.isArray(errors.price) ? errors.price[0] : errors.price}</p>}
                 </div>
 
-                {/* Cost Input */}
                 <div className="space-y-1">
                     <label htmlFor="prod-cost" className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                         Cost (Harga Modal)
@@ -108,14 +138,16 @@ const CreateProduct = ({ isModalOpen, notification, mutate, categoryProducts }) 
                     <input
                         id="prod-cost"
                         type="number"
+                        min="0"
+                        required
                         placeholder="0"
-                        value={newProduct.cost || ""}
+                        value={newProduct.cost}
                         onChange={(e) => setNewProduct({ ...newProduct, cost: e.target.value })}
                         className={`w-full rounded-xl border ${
                             errors.cost ? "border-red-500" : "border-slate-300 dark:border-slate-700"
                         } bg-white dark:bg-slate-800 px-3.5 py-2 text-sm text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors font-mono`}
                     />
-                    {errors.cost && <p className="text-xs text-red-500 mt-1">{errors.cost}</p>}
+                    {errors.cost && <p className="text-xs text-red-500 mt-1">{Array.isArray(errors.cost) ? errors.cost[0] : errors.cost}</p>}
                 </div>
             </div>
 
@@ -126,7 +158,7 @@ const CreateProduct = ({ isModalOpen, notification, mutate, categoryProducts }) 
                     onClick={() => isModalOpen?.(false)}
                     className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                 >
-                    Cancel
+                    Batal
                 </button>
                 <button
                     type="submit"
@@ -134,7 +166,7 @@ const CreateProduct = ({ isModalOpen, notification, mutate, categoryProducts }) 
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                     {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    {loading ? "Creating..." : "Create Product"}
+                    {loading ? "Menyimpan..." : "Simpan Produk"}
                 </button>
             </div>
         </form>

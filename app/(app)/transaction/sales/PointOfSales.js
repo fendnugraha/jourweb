@@ -235,6 +235,10 @@ export default function PointOfSale({ stockItems = [], onPOSCheckout = () => {},
     const posProducts = useMemo(() => {
         return stockItems.map((item) => {
             const retailPrice = item.price > 0 ? item.price : Math.round((item.cost * 1.8) / 100) * 100;
+            const hasTrackedStock =
+                item.quantity !== undefined || Number(item.init_stock || 0) > 0 || Number(item.end_stock || 0) > 0;
+            const resolvedStock = item.quantity !== undefined ? Number(item.quantity) : Number(item.end_stock || 0);
+
             return {
                 id: item.id,
                 name: item.name,
@@ -243,8 +247,8 @@ export default function PointOfSale({ stockItems = [], onPOSCheckout = () => {},
                 category: item.category,
                 isCafeMenu: item.category === "Voucher & SP",
                 stockItemId: item.id,
-                currentStock: item.quantity,
-                sku: item.sku,
+                ...(hasTrackedStock ? { currentStock: resolvedStock } : {}),
+                sku: item.sku || item.code,
             };
         });
     }, [stockItems]);
@@ -305,7 +309,13 @@ export default function PointOfSale({ stockItems = [], onPOSCheckout = () => {},
 
             if (!allowOverdraft && !existing.isCafeMenu && existing.stockItemId) {
                 const matchedStockItem = stockItems.find((s) => s.id === existing.stockItemId);
-                if (matchedStockItem && newQty > matchedStockItem.quantity) {
+                const tracked =
+                    matchedStockItem &&
+                    (matchedStockItem.quantity !== undefined ||
+                        Number(matchedStockItem.init_stock || 0) > 0 ||
+                        Number(matchedStockItem.end_stock || 0) > 0);
+                const maxQty = matchedStockItem?.quantity !== undefined ? Number(matchedStockItem.quantity) : Number(matchedStockItem?.end_stock || 0);
+                if (tracked && newQty > maxQty) {
                     return prevCart;
                 }
             }
@@ -505,7 +515,7 @@ export default function PointOfSale({ stockItems = [], onPOSCheckout = () => {},
                                                 <span className="text-[9px] font-bold text-rose-500">Habis</span>
                                             ) : isLimitReached ? (
                                                 <span className="text-[9px] font-bold text-amber-500">Max ({currentStock})</span>
-                                            ) : isStockItem ? (
+                                            ) : isStockItem && Number.isFinite(currentStock) ? (
                                                 <span
                                                     className={`text-[9px] font-medium ${currentStock <= 5 ? "text-rose-500 font-semibold" : "text-slate-400"}`}
                                                 >
