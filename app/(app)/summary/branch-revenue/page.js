@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { Loader2, TrendingUp, ArrowUpRight, ArrowDownLeft, ReceiptText, DollarSign, Building2, CalendarCheck } from "lucide-react";
 
 import useWarehouse from "@/app/hooks/useWarehouse";
@@ -9,6 +9,7 @@ import useRevenueReportByWarehouse from "@/app/hooks/useRevenueReportByWarehouse
 import MainContent from "../../main";
 import Dropdown from "@/app/components/Dropdown";
 import { DateTimeNow, formatNumber, formatNumberToK, getMonthName } from "@/app/utils/format";
+import BranchRevenueCharts from "./BranchRevenueCharts";
 
 const MONTH_OPTIONS = [
     { value: 1, label: "Januari" },
@@ -210,6 +211,14 @@ export default function BranchRevenuePage() {
                         </div>
                     </div>
                 </div>
+
+                {/* Visual Analytics Charts */}
+                <BranchRevenueCharts
+                    revenueList={revenueList}
+                    totals={totals}
+                    isLoading={isLoading}
+                    periodLabel={`${getMonthName(month)} ${year}`}
+                />
 
                 {/* Table Container */}
                 <div className="rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900 overflow-hidden">
