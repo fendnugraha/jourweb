@@ -654,12 +654,16 @@ const TransactionContent = () => {
                             <CashBankMutation
                                 journals={journalByWarehouse}
                                 mutate={mutate}
+                                mutateBalance={mutateBalance}
                                 notification={setNotification}
                                 dateFilter={dateFilter}
                                 setDateFilter={setDateFilter}
                                 accountBalance={cashBankBalanceData}
                                 accounts={accounts}
+                                warehouses={warehouses}
                                 warehouseId={selectedWarehouseId}
+                                onWarehouseChange={setSelectedWarehouseId}
+                                userRole={userRole}
                                 startDate={dateFilter.startDate}
                                 endDate={dateFilter.endDate}
                                 setIsModalAddMutationOpen={setIsModalAddMutationOpen}

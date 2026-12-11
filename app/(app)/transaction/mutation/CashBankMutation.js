@@ -2,13 +2,18 @@
 
 import Dropdown from "@/app/components/Dropdown";
 import Notification from "@/app/components/Notification";
+import useCashBankBalance from "@/app/hooks/useCashBankBalance";
+import { useAuth } from "@/app/utils/auth";
+import { DateTimeNow } from "@/app/utils/format";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import CashBankSummary from "./CashBankSummary";
+import SuperAdminQuickMutation from "./SuperAdminQuickMutation";
 import DateFilterDropdown from "@/app/components/DateFilterDropdown";
 
 const CashBankMutation = ({
     journals = [],
+    accounts = [],
     accountBalance,
     dateFilter,
     setDateFilter,
@@ -20,8 +25,11 @@ const CashBankMutation = ({
     warehouses = [],
     userRole,
 }) => {
+    const { user } = useAuth();
+    const effectiveRole = userRole || user?.role;
     const [notification, setNotification] = useState(null);
     const [localWarehouseId, setLocalWarehouseId] = useState(warehouseId);
+    const [quickAnchorAccount, setQuickAnchorAccount] = useState(null);
 
     const activeWarehouseId = onWarehouseChange ? warehouseId : localWarehouseId;
 
@@ -32,7 +40,16 @@ const CashBankMutation = ({
 
     const warehouseOptions = useMemo(() => warehouses.filter((w) => Number(w.status) === 1).map((w) => ({ value: w.id, label: w.name })), [warehouses]);
 
-    const isAdmin = ["Administrator", "Super Admin"].includes(userRole);
+    const isAdmin = ["Administrator", "Super Admin"].includes(effectiveRole);
+    const isSuperAdmin = effectiveRole === "Super Admin";
+
+    const effectiveEndDate = dateFilter?.endDate || DateTimeNow().today;
+    const {
+        cashBankBalanceData: allBranchesBalance,
+        loading: isAllBranchesLoading,
+        isValidating: isAllBranchesValidating,
+        mutate: mutateAllBalances,
+    } = useCashBankBalance(isSuperAdmin && effectiveEndDate ? "all" : null, effectiveEndDate);
 
     return (
         <div className="space-y-6">
@@ -80,12 +97,33 @@ const CashBankMutation = ({
             {/* Core View */}
             <CashBankSummary
                 accountBalance={accountBalance}
+                allBranchesBalance={isSuperAdmin ? allBranchesBalance : null}
+                isAllBranchesLoading={Boolean(isAllBranchesLoading || (isAllBranchesValidating && !allBranchesBalance?.data))}
+                warehouses={warehouses}
                 journals={journals}
                 setNotification={setNotification}
                 mutate={mutate}
                 mutateBalance={mutateBalance}
-                userRole={userRole}
+                userRole={effectiveRole}
+                onQuickTransfer={isSuperAdmin ? setQuickAnchorAccount : undefined}
             />
+
+            {/* Minimal Quick Transfer Pop-up (Super Admin Only) */}
+            {isSuperAdmin && (
+                <SuperAdminQuickMutation
+                    anchorAccount={quickAnchorAccount}
+                    onClose={() => setQuickAnchorAccount(null)}
+                    accounts={accounts}
+                    accountBalance={accountBalance}
+                    allBranchesBalance={allBranchesBalance}
+                    warehouses={warehouses}
+                    activeWarehouseId={activeWarehouseId}
+                    onNotify={setNotification}
+                    onSuccess={async () => {
+                        await Promise.all([mutate?.(), mutateBalance?.(), mutateAllBalances?.()]);
+                    }}
+                />
+            )}
         </div>
     );
 };
