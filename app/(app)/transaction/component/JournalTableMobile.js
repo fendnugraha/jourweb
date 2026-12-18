@@ -1,6 +1,6 @@
 import DropdownMenu from "@/app/components/DropdownMenu";
 import { calculateFee, formatDateTime, formatNumber, getShortName } from "@/app/utils/format";
-import { AlertCircle, ArrowRightLeft, Calendar, Coins, CreditCard, Ellipsis, FileText, FileWarning, MoreHorizontal, Tag, User } from "lucide-react";
+import { AlertCircle, ArrowRightLeft, Calendar, Coins, CreditCard, Ellipsis, FileText, FileWarning, MoreHorizontal, Tag, User, UserCheck } from "lucide-react";
 
 export default function JournalTableMobile({
     isJournalLoading,
@@ -64,6 +64,10 @@ export default function JournalTableMobile({
 
                         // Menentukan apakah transaksi adalah Inflow (Uang Masuk)
                         const isInflow = isFiltered ? Number(tx.debt_id) === selectedAccId : whAccountIds.includes(Number(tx.debt_id));
+                        const isFromHqMutation =
+                            tx.trx_type === "Mutasi Kas" &&
+                            (Number(tx.cred?.warehouse?.id ?? tx.cred?.warehouse_id ?? 0) === 1 || hqAccountIds?.includes(Number(tx.cred_id))) &&
+                            Number(tx.debt?.warehouse?.id ?? tx.debt?.warehouse_id ?? 0) > 1;
 
                         return (
                             <div
@@ -89,6 +93,26 @@ export default function JournalTableMobile({
                                                 </span>
                                             )}
                                         </div>
+                                        {isFromHqMutation && (
+                                            <div className="pt-0.5">
+                                                {tx.receiver_user?.name ? (
+                                                    <span
+                                                        title={`Penerima (${tx.debt?.warehouse?.name?.replace(/^konter\s*/i, "") || "Cabang"}): ${tx.receiver_user.name}${tx.receiver_user.time_in ? ` • Absen ${tx.receiver_user.time_in.slice(0, 5)}` : ""}`}
+                                                        className="inline-flex items-center gap-1 rounded-md bg-emerald-50/80 dark:bg-emerald-950/40 px-2 py-0.5 border border-emerald-200/70 dark:border-emerald-800/50 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 font-mono"
+                                                    >
+                                                        <UserCheck className="h-3 w-3 text-emerald-500 shrink-0" />
+                                                        <span className="truncate max-w-44">
+                                                            Penerima: {getShortName(tx.receiver_user.name)}
+                                                        </span>
+                                                    </span>
+                                                ) : (
+                                                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-50/80 dark:bg-amber-950/30 px-2 py-0.5 border border-amber-200/70 dark:border-amber-800/50 text-[10px] font-medium text-amber-600 dark:text-amber-400 font-mono">
+                                                        <UserCheck className="h-3 w-3 opacity-75 shrink-0" />
+                                                        <span>Penerima: Belum absen</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
 
                                     {/* Action Menu (Atas Kanan Kartu) */}

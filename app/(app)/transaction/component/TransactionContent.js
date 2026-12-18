@@ -158,6 +158,8 @@ const TransactionContent = () => {
                 (journal.description ?? "").toLowerCase().includes(normalizedSearchTerm) ||
                 (journal.id ?? "").toString().toLowerCase().includes(normalizedSearchTerm) ||
                 (journal.invoice ?? "").toLowerCase().includes(normalizedSearchTerm) ||
+                (journal.user?.name ?? "").toLowerCase().includes(normalizedSearchTerm) ||
+                (journal.receiver_user?.name ?? "").toLowerCase().includes(normalizedSearchTerm) ||
                 (journal.amount ?? "").toString().toLowerCase().includes(normalizedSearchTerm) ||
                 (journal.transaction ?? []).some((t) => (t.product?.name ?? "").toLowerCase().includes(normalizedSearchTerm));
 
