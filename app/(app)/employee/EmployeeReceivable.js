@@ -3,7 +3,7 @@ import Notification from "@/app/components/Notification";
 import useContacts from "@/app/hooks/useContacts";
 import { useFinances } from "@/app/hooks/useFinance";
 import { DateTimeNow, formatRupiah } from "@/app/utils/format";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import PayableTable from "../finance/PayableTable";
@@ -175,7 +175,26 @@ const EmployeeReceivable = () => {
                     </div>
                 </div>
 
-                <div className="flex gap-4">
+                <div className="flex flex-wrap sm:flex-nowrap gap-2.5">
+                    {financeType !== "Request" && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setIsPaymentActive(true);
+                                setIsModalOpen(true);
+                                setModalTitle(
+                                    financeType === "InstallmentReceivable"
+                                        ? "Bayar Manual Piutang Cicilan"
+                                        : "Bayar Manual Piutang Karyawan",
+                                );
+                            }}
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-500 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors cursor-pointer"
+                        >
+                            <Wallet className="h-4 w-4" />
+                            <span>Bayar Manual</span>
+                        </button>
+                    )}
+
                     <button
                         type="button"
                         onClick={() => {
@@ -211,6 +230,16 @@ const EmployeeReceivable = () => {
                             findContact={findContact}
                             selectedContactId={selectedContactId}
                             setJournalToDelete={setJournalToDelete}
+                            financeType={financeType}
+                            onQuickAction={() => {
+                                setIsPaymentActive(true);
+                                setIsModalOpen(true);
+                                setModalTitle(
+                                    financeType === "InstallmentReceivable"
+                                        ? "Bayar Manual Piutang Cicilan"
+                                        : "Bayar Manual Piutang Karyawan",
+                                );
+                            }}
                         />
                     </div>
                 </div>
@@ -222,12 +251,14 @@ const EmployeeReceivable = () => {
             <Modal isOpen={isModalOpen} onClose={handleCloseModal} title={modalTitle} maxWidth="max-w-xl">
                 {isPaymentActive ? (
                     <EmployeeRcvPayment
+                        key={`${financeType}-${selectedContactId}`}
                         accounts={accounts}
+                        financeGroup={financeGroup}
                         type={financeType}
                         contactId={selectedContactId}
                         notification={setNotification}
                         fetchFinance={mutate}
-                        isModalOpen={setIsModalOpen}
+                        isModalOpen={handleCloseModal}
                         finances={finances}
                     />
                 ) : (
