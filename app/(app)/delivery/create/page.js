@@ -27,6 +27,9 @@ import {
     Calculator,
     RotateCcw,
     Store,
+    Pencil,
+    Check,
+    X,
 } from "lucide-react";
 import MainContent from "@/app/(app)/main";
 import Dropdown from "@/app/components/Dropdown";
@@ -57,6 +60,16 @@ function CreateDeliveryContent() {
 
     // Single Form State
     const [cart, setCart] = useState([]);
+    const [editingCartId, setEditingCartId] = useState(null);
+    const [editCartForm, setEditCartForm] = useState({
+        destination_id: "",
+        amount: "",
+        courier_id: "",
+        description: "",
+        trx_type: "Mutasi Kas",
+        type: "delivery",
+        priority: "low",
+    });
     const [singleForm, setSingleForm] = useState({
         destination_id: "",
         amount: "",
@@ -151,12 +164,77 @@ function CreateDeliveryContent() {
     };
 
     const handleRemoveFromCart = (id) => {
-        setCart(cart.filter((item) => item.id !== id));
+        setCart((prev) => prev.filter((item) => item.id !== id));
+        if (editingCartId === id) {
+            setEditingCartId(null);
+        }
     };
 
     const handleClearCart = () => {
         if (cart.length === 0) return;
         setCart([]);
+        setEditingCartId(null);
+    };
+
+    const handleStartEditCart = (item) => {
+        setEditingCartId(item.id);
+        setEditCartForm({
+            destination_id: item.destination_id,
+            amount: String(item.amount ?? ""),
+            courier_id: item.courier_id ?? "",
+            description: item.description ?? "",
+            trx_type: item.trx_type || "Mutasi Kas",
+            type: item.type || "delivery",
+            priority: item.priority || "low",
+        });
+    };
+
+    const handleCancelEditCart = () => {
+        setEditingCartId(null);
+    };
+
+    const handleAddQuickAmountEdit = (addVal) => {
+        const current = parseFloat(editCartForm.amount) || 0;
+        setEditCartForm((prev) => ({
+            ...prev,
+            amount: String(current + addVal),
+        }));
+    };
+
+    const handleSaveEditCart = (e) => {
+        if (e) e.preventDefault();
+
+        if (!editCartForm.destination_id || !editCartForm.amount || parseFloat(editCartForm.amount) <= 0) {
+            setNotification("Cabang Tujuan dan Nominal Kas valid wajib diisi!");
+            return;
+        }
+
+        if (editCartForm.type === "delivery" && !editCartForm.courier_id) {
+            setNotification("Kurir pengantar wajib dipilih untuk pengiriman via kurir!");
+            return;
+        }
+
+        const selectedWarehouse = warehouses?.find((w) => Number(w.id) === Number(editCartForm.destination_id));
+        const selectedCourier = employees?.find((emp) => Number(emp.id) === Number(editCartForm.courier_id));
+
+        setCart((prevCart) =>
+            prevCart.map((item) =>
+                item.id === editingCartId
+                    ? {
+                          ...item,
+                          ...editCartForm,
+                          courier_id: editCartForm.type === "delivery" ? editCartForm.courier_id : "",
+                          destination_name: selectedWarehouse?.name || item.destination_name || "Cabang Tujuan",
+                          courier_name:
+                              editCartForm.type === "delivery"
+                                  ? selectedCourier?.contact?.name || "Kurir Belum Dipilih"
+                                  : "Ambil Sendiri (HQ)",
+                      }
+                    : item,
+            ),
+        );
+
+        setEditingCartId(null);
     };
 
     const handleSubmitSingle = async () => {
@@ -563,49 +641,286 @@ function CreateDeliveryContent() {
                                         </p>
                                     </div>
                                 ) : (
-                                    cart.map((item) => (
-                                        <motion.div
-                                            key={item.id}
-                                            layout
-                                            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-                                            animate={{ opacity: 1, scale: 1, y: 0 }}
-                                            exit={{ opacity: 0, x: -20, scale: 0.95 }}
-                                            className="p-3.5 bg-slate-50/80 dark:bg-slate-800/40 rounded-xl border border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-3 group hover:border-indigo-300 dark:hover:border-indigo-800 transition-all shadow-2xs"
-                                        >
-                                            <div className="space-y-1 min-w-0">
-                                                <div className="flex items-center gap-2 flex-wrap">
-                                                    <span className="font-bold text-xs text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
-                                                        <Building2 className="w-3.5 h-3.5 text-indigo-500" />
-                                                        {item.destination_name}
-                                                    </span>
-                                                    {getPriorityBadge(item.priority)}
-                                                </div>
-                                                <div className="flex items-center gap-3 text-xs">
-                                                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                                                        {formatRupiah(parseFloat(item.amount))}
-                                                    </span>
-                                                    <span className="text-slate-300 dark:text-slate-700">•</span>
-                                                    <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                                                        <UserCheck className="w-3.5 h-3.5 text-slate-400" /> {item.courier_name}
-                                                    </span>
-                                                </div>
-                                                {item.description && (
-                                                    <p className="text-[11px] text-slate-400 dark:text-slate-500 italic truncate pt-0.5">
-                                                        &quot;{item.description}&quot;
-                                                    </p>
-                                                )}
-                                            </div>
+                                    cart.map((item) => {
+                                        const isEditing = editingCartId === item.id;
 
-                                            <button
-                                                type="button"
-                                                onClick={() => handleRemoveFromCart(item.id)}
-                                                className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-xl transition-colors shrink-0"
-                                                title="Hapus dari Antrean"
+                                        return (
+                                            <motion.div
+                                                key={item.id}
+                                                layout
+                                                initial={{ opacity: 0, scale: 0.96, y: 10 }}
+                                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                                exit={{ opacity: 0, x: -20, scale: 0.95 }}
+                                                className={`p-3.5 rounded-xl border transition-all shadow-2xs ${
+                                                    isEditing
+                                                        ? "bg-white dark:bg-slate-800/90 border-indigo-400 dark:border-indigo-500/70 ring-2 ring-indigo-500/10"
+                                                        : "bg-slate-50/80 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between gap-3 group hover:border-indigo-300 dark:hover:border-indigo-800"
+                                                }`}
                                             >
-                                                <Trash2 className="w-4 h-4" />
-                                            </button>
-                                        </motion.div>
-                                    ))
+                                                {isEditing ? (
+                                                    <form
+                                                        onSubmit={handleSaveEditCart}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === "Escape") {
+                                                                e.stopPropagation();
+                                                                handleCancelEditCart();
+                                                            }
+                                                        }}
+                                                        className="space-y-3 w-full"
+                                                    >
+                                                        {/* Row 1: Cabang & Nominal */}
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                                            <div className="space-y-1">
+                                                                <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                                                                    <Building2 className="w-3 h-3 text-indigo-500" />
+                                                                    <span>Cabang Tujuan</span>
+                                                                </label>
+                                                                <Dropdown
+                                                                    id={`edit-cart-dest-${item.id}`}
+                                                                    label="Pilih Cabang Tujuan"
+                                                                    options={warehouseOptions}
+                                                                    selectedValue={editCartForm.destination_id}
+                                                                    onChange={(val) =>
+                                                                        setEditCartForm((prev) => ({ ...prev, destination_id: val }))
+                                                                    }
+                                                                />
+                                                            </div>
+
+                                                            <div className="space-y-1">
+                                                                <div className="flex items-center justify-between">
+                                                                    <label className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
+                                                                        <Banknote className="w-3 h-3 text-emerald-500" />
+                                                                        <span>Nominal Kas</span>
+                                                                    </label>
+                                                                    {editCartForm.amount && !isNaN(parseFloat(editCartForm.amount)) && (
+                                                                        <span className="text-[10.5px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                                                            {formatRupiah(parseFloat(editCartForm.amount))}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                <div className="relative">
+                                                                    <span className="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 text-xs font-mono font-bold select-none">
+                                                                        Rp
+                                                                    </span>
+                                                                    <input
+                                                                        type="number"
+                                                                        required
+                                                                        min="1"
+                                                                        autoFocus
+                                                                        value={editCartForm.amount}
+                                                                        onChange={(e) =>
+                                                                            setEditCartForm((prev) => ({ ...prev, amount: e.target.value }))
+                                                                        }
+                                                                        placeholder="0"
+                                                                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 py-2 pl-9 pr-3 text-xs font-mono font-bold text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:outline-none"
+                                                                    />
+                                                                </div>
+                                                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                                                    {quickAmounts.map((amt) => (
+                                                                        <button
+                                                                            key={amt}
+                                                                            type="button"
+                                                                            onClick={() => handleAddQuickAmountEdit(amt)}
+                                                                            className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600 dark:hover:text-indigo-400 text-[10px] font-mono text-slate-600 dark:text-slate-400 border border-slate-200/70 dark:border-slate-700 transition-colors cursor-pointer"
+                                                                        >
+                                                                            +{amt >= 1000000 ? `${amt / 1000000}Jt` : `${amt / 1000}Rb`}
+                                                                        </button>
+                                                                    ))}
+                                                                    {editCartForm.amount && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setEditCartForm((prev) => ({ ...prev, amount: "" }))}
+                                                                            className="px-1.5 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-[10px] font-medium border border-rose-200/60 dark:border-rose-900/50 cursor-pointer"
+                                                                        >
+                                                                            Reset
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Row 2: Metode/Kurir & Prioritas */}
+                                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
+                                                            <div className="space-y-1.5">
+                                                                <div className="flex items-center justify-between">
+                                                                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                                                        Pengiriman
+                                                                    </span>
+                                                                    <div className="inline-flex rounded-lg p-0.5 bg-slate-100 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 text-[10px]">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setEditCartForm((prev) => ({ ...prev, type: "delivery" }))
+                                                                            }
+                                                                            className={`px-2 py-0.5 rounded-md font-semibold transition-all cursor-pointer ${
+                                                                                editCartForm.type === "delivery"
+                                                                                    ? "bg-indigo-600 text-white"
+                                                                                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                                                                            }`}
+                                                                        >
+                                                                            Kurir
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setEditCartForm((prev) => ({ ...prev, type: "pick_up" }))
+                                                                            }
+                                                                            className={`px-2 py-0.5 rounded-md font-semibold transition-all cursor-pointer ${
+                                                                                editCartForm.type === "pick_up"
+                                                                                    ? "bg-indigo-600 text-white"
+                                                                                    : "text-slate-500 hover:text-slate-700 dark:text-slate-400"
+                                                                            }`}
+                                                                        >
+                                                                            Ambil Sendiri
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+
+                                                                {editCartForm.type === "delivery" ? (
+                                                                    <Dropdown
+                                                                        id={`edit-cart-courier-${item.id}`}
+                                                                        label="Pilih Kurir Pengantar"
+                                                                        options={employeeOptions}
+                                                                        selectedValue={editCartForm.courier_id}
+                                                                        onChange={(val) =>
+                                                                            setEditCartForm((prev) => ({ ...prev, courier_id: val }))
+                                                                        }
+                                                                    />
+                                                                ) : (
+                                                                    <div className="px-3 py-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/40 text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                                                                        Diambil langsung ke Pusat (HQ)
+                                                                    </div>
+                                                                )}
+                                                            </div>
+
+                                                            <div className="space-y-1.5">
+                                                                <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block">
+                                                                    Prioritas
+                                                                </span>
+                                                                <div className="grid grid-cols-3 gap-1.5">
+                                                                    {[
+                                                                        {
+                                                                            id: "low",
+                                                                            label: "Normal",
+                                                                            activeClass:
+                                                                                "border-slate-400 bg-slate-100 text-slate-900 dark:bg-slate-700 dark:text-slate-100",
+                                                                        },
+                                                                        {
+                                                                            id: "high",
+                                                                            label: "Tinggi",
+                                                                            activeClass:
+                                                                                "border-amber-500 bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+                                                                        },
+                                                                        {
+                                                                            id: "urgent",
+                                                                            label: "Urgent",
+                                                                            activeClass:
+                                                                                "border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300",
+                                                                        },
+                                                                    ].map((p) => (
+                                                                        <button
+                                                                            key={p.id}
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setEditCartForm((prev) => ({ ...prev, priority: p.id }))
+                                                                            }
+                                                                            className={`py-2 px-1.5 rounded-xl border text-[11px] font-semibold transition-all cursor-pointer ${
+                                                                                editCartForm.priority === p.id
+                                                                                    ? p.activeClass
+                                                                                    : "border-slate-200 dark:border-slate-700 text-slate-400 hover:border-slate-300"
+                                                                            }`}
+                                                                        >
+                                                                            {p.label}
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        {/* Row 3: Catatan + Tombol Simpan/Batal */}
+                                                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1 border-t border-slate-100 dark:border-slate-700/70">
+                                                            <input
+                                                                type="text"
+                                                                value={editCartForm.description}
+                                                                onChange={(e) =>
+                                                                    setEditCartForm((prev) => ({ ...prev, description: e.target.value }))
+                                                                }
+                                                                placeholder="Catatan transaksi (opsional)..."
+                                                                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 focus:outline-none"
+                                                            />
+                                                            <div className="flex items-center justify-end gap-1.5 shrink-0">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={handleCancelEditCart}
+                                                                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                                                                >
+                                                                    <X className="w-3.5 h-3.5" />
+                                                                    <span>Batal</span>
+                                                                </button>
+                                                                <button
+                                                                    type="submit"
+                                                                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white shadow-2xs transition-colors cursor-pointer"
+                                                                >
+                                                                    <Check className="w-3.5 h-3.5" />
+                                                                    <span>Simpan</span>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    </form>
+                                                ) : (
+                                                    <>
+                                                        <div className="space-y-1 min-w-0">
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <span className="font-bold text-xs text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
+                                                                    <Building2 className="w-3.5 h-3.5 text-indigo-500" />
+                                                                    {item.destination_name}
+                                                                </span>
+                                                                {getPriorityBadge(item.priority)}
+                                                            </div>
+                                                            <div className="flex items-center gap-3 text-xs flex-wrap">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleStartEditCart(item)}
+                                                                    title="Klik untuk edit cepat"
+                                                                    className="font-mono font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                                                                >
+                                                                    {formatRupiah(parseFloat(item.amount))}
+                                                                </button>
+                                                                <span className="text-slate-300 dark:text-slate-700">•</span>
+                                                                <span className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                                                                    <UserCheck className="w-3.5 h-3.5 text-slate-400" /> {item.courier_name}
+                                                                </span>
+                                                            </div>
+                                                            {item.description && (
+                                                                <p className="text-[11px] text-slate-400 dark:text-slate-500 italic truncate pt-0.5">
+                                                                    &quot;{item.description}&quot;
+                                                                </p>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleStartEditCart(item)}
+                                                                className="p-2 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:text-indigo-400 dark:hover:bg-indigo-950/50 rounded-xl transition-colors cursor-pointer"
+                                                                title="Quick Edit Item"
+                                                            >
+                                                                <Pencil className="w-4 h-4" />
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleRemoveFromCart(item.id)}
+                                                                className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 rounded-xl transition-colors cursor-pointer"
+                                                                title="Hapus dari Antrean"
+                                                            >
+                                                                <Trash2 className="w-4 h-4" />
+                                                            </button>
+                                                        </div>
+                                                    </>
+                                                )}
+                                            </motion.div>
+                                        );
+                                    })
                                 )}
                             </AnimatePresence>
                         </div>
@@ -613,7 +928,11 @@ function CreateDeliveryContent() {
                         {/* SUBMIT BUTTON BAR */}
                         <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 flex items-center justify-between gap-2 shrink-0">
                             <div className="text-xs text-slate-400 font-medium hidden sm:block">
-                                {cart.length > 0 ? `${cart.length} pengiriman siap dirilis` : "Belum ada item"}
+                                {editingCartId !== null
+                                    ? "Simpan perubahan item terlebih dahulu"
+                                    : cart.length > 0
+                                      ? `${cart.length} pengiriman siap dirilis`
+                                      : "Belum ada item"}
                             </div>
                             <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                                 <button
@@ -625,9 +944,9 @@ function CreateDeliveryContent() {
                                 </button>
                                 <button
                                     type="button"
-                                    disabled={loading || cart.length === 0}
+                                    disabled={loading || cart.length === 0 || editingCartId !== null}
                                     onClick={handleSubmitSingle}
-                                    className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold shadow-sm shadow-indigo-500/20 transition-all active:scale-[0.98]"
+                                    className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold shadow-sm shadow-indigo-500/20 transition-all active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
                                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                                     {loading ? "Memproses Rilis..." : `Rilis ${cart.length} Pengiriman Sekarang`}

@@ -46,14 +46,17 @@ export default function EmployeeRcvPayment({
     const activeContactId = formData.contact_id;
     const isInstallment = type === "InstallmentReceivable";
 
-    // Batasi pilihan rekening penerima HANYA akun Kas (1) & Bank (2) di Pusat (warehouse_id = 1)
+    // Jika tidak memilih akun (""), otomatis masuk ke Laba (ID = 1). Pilihan rekening lainnya dibatasi khusus Kas (1) & Bank (2) Pusat (warehouse_id = 1).
     const hqAccountOptions = useMemo(() => {
         const hqCashBank = (accounts || []).filter(
-            (acc) => Number(acc.warehouse_id) === 1 && [1, 2].includes(Number(acc.account_id)),
+            (acc) =>
+                Number(acc.id) !== 1 &&
+                Number(acc.warehouse_id) === 1 &&
+                [1, 2].includes(Number(acc.account_id)),
         );
 
         return [
-            { value: "", label: "-- Pilih Rekening Kas / Bank Pusat --" },
+            { value: "", label: "Masuk ke Laba (Tanpa Pilih Akun)" },
             ...hqCashBank.map((acc) => {
                 const label =
                     acc.group && acc.name && acc.name !== acc.group
@@ -66,6 +69,8 @@ export default function EmployeeRcvPayment({
             }),
         ];
     }, [accounts]);
+
+    const isDirectToProfit = !formData.account_id || Number(formData.account_id) === 1;
 
     const unpaidContacts = useMemo(
         () => (financeGroup || []).filter((f) => Number(f.sisa) > 0),
@@ -127,10 +132,6 @@ export default function EmployeeRcvPayment({
             setFormError("Silakan pilih karyawan terlebih dahulu.");
             return;
         }
-        if (!formData.account_id) {
-            setFormError("Silakan pilih rekening Kas / Bank Pusat penerima pembayaran.");
-            return;
-        }
         if (numericAmount <= 0) {
             setFormError("Nominal pembayaran harus lebih dari Rp 0.");
             return;
@@ -140,12 +141,14 @@ export default function EmployeeRcvPayment({
             return;
         }
 
+        const resolvedAccountId = formData.account_id ? Number(formData.account_id) : 1;
+
         setLoading(true);
         try {
             const payload = {
                 date_issued: formData.date_issued,
                 contact_id: Number(activeContactId),
-                account_id: Number(formData.account_id),
+                account_id: resolvedAccountId,
                 amount: numericAmount,
                 finance_type: type,
                 notes: formData.notes.trim() || undefined,
@@ -292,16 +295,22 @@ export default function EmployeeRcvPayment({
                         <span className="inline-flex items-center gap-1.5">
                             <Wallet className="h-3.5 w-3.5 text-slate-400" />
                             <span>Rekening Tujuan</span>
-                            <span className="text-rose-500">*</span>
+                            <span className="text-[10px] font-normal text-slate-400">(Opsional)</span>
                         </span>
-                        <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-600 dark:text-indigo-300">
-                            <Building2 className="h-2.5 w-2.5" />
-                            Pusat
-                        </span>
+                        {isDirectToProfit ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 dark:bg-emerald-950/60 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                                Masuk Laba
+                            </span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-600 dark:text-indigo-300">
+                                <Building2 className="h-2.5 w-2.5" />
+                                Pusat
+                            </span>
+                        )}
                     </label>
                     <Dropdown
                         id="emp-rcv-account"
-                        label="Pilih Rekening Pusat"
+                        label="Pilih Rekening Tujuan"
                         options={hqAccountOptions}
                         selectedValue={formData.account_id}
                         onChange={(val) => {
@@ -309,6 +318,11 @@ export default function EmployeeRcvPayment({
                             if (formError) setFormError("");
                         }}
                     />
+                    <p className="text-[10.5px] text-slate-400">
+                        {isDirectToProfit
+                            ? "Tidak memilih rekening: pembayaran otomatis dicatat masuk ke Laba (Pendapatan)."
+                            : "Pembayaran akan menambah saldo rekening Kas / Bank Pusat yang dipilih."}
+                    </p>
                 </div>
             </div>
 
@@ -432,7 +446,6 @@ export default function EmployeeRcvPayment({
                     disabled={
                         loading ||
                         !activeContactId ||
-                        !formData.account_id ||
                         numericAmount <= 0 ||
                         isOverpaying
                     }

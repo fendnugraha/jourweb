@@ -17,6 +17,10 @@ import { useMemo } from "react";
 const resolveAccountLabel = (finance) => {
     const isPaymentRow = Number(finance.payment_amount || 0) > 0 || Number(finance.payment_nth || 0) > 0;
 
+    if (isPaymentRow && (Number(finance.chart_of_account_id) === 1 || Number(finance.journal?.debt_id) === 1)) {
+        return "Masuk Laba (Profit)";
+    }
+
     if (isPaymentRow && finance.account?.name) {
         return finance.account.name;
     }

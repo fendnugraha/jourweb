@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
     Send,
     Clock,
@@ -31,6 +31,8 @@ import {
     Ban,
     Loader2,
     UserCheck,
+    CheckSquare,
+    Square,
 } from "lucide-react";
 import { calculateDeliveryETA, formatDateTime, formatNumber } from "@/app/utils/format";
 import useWarehouse from "@/app/hooks/useWarehouse";
@@ -96,6 +98,8 @@ export default function DeliveryContent() {
 
     const [notification, setNotification] = useState(null);
     const [updatingKey, setUpdatingKey] = useState(null); // e.g. `${id}:status` or `${id}:courier`
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [batchUpdatingStatus, setBatchUpdatingStatus] = useState(null);
 
     const { warehouses } = useWarehouse();
     const { employees } = useEmployee();
@@ -183,6 +187,76 @@ export default function DeliveryContent() {
             return matchesStatus && matchesSearch;
         });
     }, [deliveriesData, searchTerm, selectedStatus]);
+
+    // --- BATCH SELECTION HELPERS ---
+    const validDeliveryIdsSet = useMemo(() => new Set(deliveriesData.map((d) => d.id)), [deliveriesData]);
+    const activeSelectedIds = useMemo(
+        () => selectedIds.filter((id) => validDeliveryIdsSet.has(id)),
+        [selectedIds, validDeliveryIdsSet],
+    );
+
+    const filteredIds = useMemo(() => filteredData.map((d) => d.id), [filteredData]);
+    const allFilteredSelected =
+        filteredIds.length > 0 && filteredIds.every((id) => activeSelectedIds.includes(id));
+
+    const selectedTotalAmount = useMemo(() => {
+        if (activeSelectedIds.length === 0) return 0;
+        const selectedSet = new Set(activeSelectedIds);
+        return deliveriesData.reduce(
+            (sum, item) => (selectedSet.has(item.id) ? sum + (Number(item.amount) || 0) : sum),
+            0,
+        );
+    }, [deliveriesData, activeSelectedIds]);
+
+    const handleToggleSelectOne = (id) => {
+        setSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+        );
+    };
+
+    const handleToggleSelectAllFiltered = () => {
+        if (allFilteredSelected) {
+            const filteredSet = new Set(filteredIds);
+            setSelectedIds((prev) => prev.filter((id) => !filteredSet.has(id)));
+        } else {
+            setSelectedIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+        }
+    };
+
+    const handleBatchStatusUpdate = async (newStatus, statusLabel) => {
+        if (activeSelectedIds.length === 0 || batchUpdatingStatus) return;
+
+        const idsToUpdate = [...activeSelectedIds];
+        const idsSet = new Set(idsToUpdate);
+        setBatchUpdatingStatus(newStatus);
+
+        try {
+            await mutate(
+                (current = []) =>
+                    current.map((row) =>
+                        idsSet.has(row.id) ? { ...row, status: newStatus } : row,
+                    ),
+                false,
+            );
+
+            const response = await axios.post("/api/deliveries/batch-update", {
+                delivery_ids: idsToUpdate,
+                status: newStatus,
+            });
+
+            await mutate();
+            setSelectedIds([]);
+            setNotification(
+                response.data?.message ||
+                    `${idsToUpdate.length} pengiriman berhasil diubah ke status ${statusLabel}`,
+            );
+        } catch (err) {
+            await mutate();
+            setNotification(err.response?.data?.message || "Gagal memperbarui status secara massal");
+        } finally {
+            setBatchUpdatingStatus(null);
+        }
+    };
 
     const renderStatusBadge = (status, interactive = false, isRowUpdating = false) => {
         const chevron = interactive ? (
@@ -541,12 +615,135 @@ export default function DeliveryContent() {
                 </div>
             </div>
 
+            {/* BATCH ACTION TOOLBAR (Muncul saat ada baris dicentang) */}
+            <AnimatePresence>
+                {activeSelectedIds.length > 0 && (
+                    <motion.div
+                        initial={{ opacity: 0, y: -8, scale: 0.99 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -8, scale: 0.99 }}
+                        transition={{ duration: 0.16 }}
+                        className="rounded-2xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/90 dark:bg-indigo-950/50 backdrop-blur-md p-3 sm:px-4 sm:py-3 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3"
+                    >
+                        <div className="flex items-center justify-between lg:justify-start gap-3">
+                            <div className="flex items-center gap-2">
+                                <span className="inline-flex items-center justify-center px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-xs font-extrabold font-mono">
+                                    {activeSelectedIds.length}
+                                </span>
+                                <div>
+                                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                                        Pengiriman Dipilih
+                                    </p>
+                                    <p className="text-[11px] font-mono text-indigo-700 dark:text-indigo-300 font-semibold">
+                                        Total: Rp {formatNumber(selectedTotalAmount)}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <button
+                                type="button"
+                                onClick={() => setSelectedIds([])}
+                                disabled={Boolean(batchUpdatingStatus)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:bg-white/80 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors cursor-pointer lg:ml-2"
+                            >
+                                <X className="w-3.5 h-3.5" />
+                                <span>Batal Pilih</span>
+                            </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">
+                                Ubah Status ke:
+                            </span>
+                            {[
+                                {
+                                    value: "pending",
+                                    label: "Pending",
+                                    icon: Clock,
+                                    btnClass:
+                                        "bg-white hover:bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700",
+                                },
+                                {
+                                    value: "in_transit",
+                                    label: "Proses (OTW)",
+                                    icon: Bike,
+                                    btnClass:
+                                        "bg-amber-50 hover:bg-amber-100 text-amber-700 border-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 dark:text-amber-300 dark:border-amber-800/70",
+                                },
+                                {
+                                    value: "delivered",
+                                    label: "Selesai",
+                                    icon: CheckCircle2,
+                                    btnClass:
+                                        "bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-2xs",
+                                },
+                                {
+                                    value: "picked_up",
+                                    label: "Di Ambil",
+                                    icon: Footprints,
+                                    btnClass:
+                                        "bg-white hover:bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-slate-800 dark:hover:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800/70",
+                                },
+                                {
+                                    value: "cancelled",
+                                    label: "Batalkan",
+                                    icon: Ban,
+                                    btnClass:
+                                        "bg-white hover:bg-rose-50 text-rose-600 border-rose-200 dark:bg-slate-800 dark:hover:bg-rose-950/60 dark:text-rose-400 dark:border-rose-800/70",
+                                },
+                            ].map((st) => {
+                                const Icon = st.icon;
+                                const isRunning = batchUpdatingStatus === st.value;
+                                return (
+                                    <button
+                                        key={st.value}
+                                        type="button"
+                                        disabled={Boolean(batchUpdatingStatus)}
+                                        onClick={() => handleBatchStatusUpdate(st.value, st.label)}
+                                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${st.btnClass}`}
+                                    >
+                                        {isRunning ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                            <Icon className="w-3.5 h-3.5" />
+                                        )}
+                                        <span>{st.label}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
+
             {/* LIST / TABLE CONTENT */}
             <div className="relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900">
                 {/* MOBILE CARDS */}
                 <div className="block sm:hidden divide-y divide-slate-100 dark:divide-slate-800/60">
+                    {filteredData.length > 0 && (
+                        <div className="px-4 py-2.5 bg-slate-50/70 dark:bg-slate-950/40 flex items-center justify-between text-xs">
+                            <button
+                                type="button"
+                                onClick={handleToggleSelectAllFiltered}
+                                className="inline-flex items-center gap-2 font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                            >
+                                {allFilteredSelected ? (
+                                    <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                ) : (
+                                    <Square className="w-4 h-4 text-slate-400" />
+                                )}
+                                <span>Pilih Semua ({filteredData.length})</span>
+                            </button>
+                            {activeSelectedIds.length > 0 && (
+                                <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                                    {activeSelectedIds.length} dipilih
+                                </span>
+                            )}
+                        </div>
+                    )}
                     {filteredData.length > 0 ? (
                         filteredData.map((item) => {
+                            const isSelected = activeSelectedIds.includes(item.id);
                             const eta =
                                 typeof calculateDeliveryETA === "function"
                                     ? calculateDeliveryETA(
@@ -558,9 +755,26 @@ export default function DeliveryContent() {
                                     : { estimatedText: "-", distanceKm: "0" };
 
                             return (
-                                <div key={item.id} className="p-4 space-y-3">
+                                <div
+                                    key={item.id}
+                                    className={`p-4 space-y-3 transition-colors ${
+                                        isSelected ? "bg-indigo-50/40 dark:bg-indigo-950/20" : ""
+                                    }`}
+                                >
                                     <div className="flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleToggleSelectOne(item.id)}
+                                                aria-label={`Pilih ${item.reference_no}`}
+                                                className="p-0.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer shrink-0"
+                                            >
+                                                {isSelected ? (
+                                                    <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                                ) : (
+                                                    <Square className="w-4 h-4" />
+                                                )}
+                                            </button>
                                             <div className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 shrink-0">
                                                 <Send className="w-4 h-4" />
                                             </div>
@@ -643,6 +857,22 @@ export default function DeliveryContent() {
                         <table className="w-full border-collapse text-left">
                             <thead>
                                 <tr className="border-b border-slate-200/60 bg-slate-50/50 text-[10px] font-bold uppercase tracking-widest text-slate-400 dark:border-slate-800/60 dark:bg-slate-950/40">
+                                    <th scope="col" className="w-11 pl-5 pr-2 py-4 text-center">
+                                        <button
+                                            type="button"
+                                            onClick={handleToggleSelectAllFiltered}
+                                            disabled={filteredData.length === 0}
+                                            title={allFilteredSelected ? "Batalkan pilih semua" : "Pilih semua baris"}
+                                            aria-label="Pilih semua pengiriman"
+                                            className="inline-flex items-center justify-center text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 disabled:opacity-40 cursor-pointer"
+                                        >
+                                            {allFilteredSelected ? (
+                                                <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                            ) : (
+                                                <Square className="w-4 h-4" />
+                                            )}
+                                        </button>
+                                    </th>
                                     <th scope="col" className="px-6 py-4">
                                         No. Ref & Waktu
                                     </th>
@@ -669,6 +899,7 @@ export default function DeliveryContent() {
                             <tbody className="divide-y divide-slate-100 text-xs dark:divide-slate-800/60">
                                 {filteredData.length > 0 ? (
                                     filteredData.map((item) => {
+                                        const isSelected = activeSelectedIds.includes(item.id);
                                         const eta =
                                             typeof calculateDeliveryETA === "function"
                                                 ? calculateDeliveryETA(
@@ -682,8 +913,28 @@ export default function DeliveryContent() {
                                         return (
                                             <tr
                                                 key={item.id}
-                                                className="group hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors duration-150 ease-in-out"
+                                                className={`group transition-colors duration-150 ease-in-out ${
+                                                    isSelected
+                                                        ? "bg-indigo-50/50 dark:bg-indigo-950/25 hover:bg-indigo-50/80 dark:hover:bg-indigo-950/35"
+                                                        : "hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                                                }`}
                                             >
+                                                {/* Checkbox */}
+                                                <td className="w-11 pl-5 pr-2 py-4 text-center whitespace-nowrap">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleSelectOne(item.id)}
+                                                        aria-label={`Pilih ${item.reference_no}`}
+                                                        className="inline-flex items-center justify-center text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                                                    >
+                                                        {isSelected ? (
+                                                            <CheckSquare className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                                                        ) : (
+                                                            <Square className="w-4 h-4" />
+                                                        )}
+                                                    </button>
+                                                </td>
+
                                                 {/* No Ref & Waktu */}
                                                 <td className="px-6 py-4 whitespace-nowrap">
                                                     <span className="font-mono font-bold text-slate-800 dark:text-slate-100 block group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
@@ -747,7 +998,7 @@ export default function DeliveryContent() {
                                     })
                                 ) : (
                                     <tr>
-                                        <td colSpan={7} className="px-6 py-12 text-center text-slate-400">
+                                        <td colSpan={8} className="px-6 py-12 text-center text-slate-400">
                                             <Search className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-slate-600 stroke-[1.5]" />
                                             <p className="font-medium text-sm">Tidak ada pengiriman yang sesuai pencarian.</p>
                                         </td>
